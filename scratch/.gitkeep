@@ -1,0 +1,4 @@
+# Placeholder for temporary scripts and exploratory probes managed via Git.
+# Rules:
+# 1. NEVER commit real App Secrets, Access/Refresh Tokens, passwords, or customer PII (phone/wechat).
+# 2. Once a probe script is verified in Phase 1, graduate it into backend/probes/ per Handbook 01 §4.

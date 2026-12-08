@@ -1,0 +1,62 @@
+# Python & Backend
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Frontend & Build Artifacts
+node_modules/
+frontend/dist/
+frontend/dist-*/
+backend/app/static/
+*.tsbuildinfo
+
+# Databases & Local Runtime State (NEVER commit DB files)
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+backend/data/
+postgres_data/
+redis_data/
+
+# Environment Variables & Credentials (NEVER commit secrets)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+secrets/
+
+# Logs, Exports & Backups
+logs/
+*.log
+outputs/
+_backups/
+_xhs_backups/
+*.zip
+*.tar.gz
+*.png
+*.jpg
+*.jpeg
+*.mp4
+!docs/**/*.png
+!docs/**/*.jpg
+
+# IDE & OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo

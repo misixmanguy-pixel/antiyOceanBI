@@ -1,0 +1,21 @@
+# Enforce LF across all platforms for multi-machine collaboration (see Handbook 09 §3.4)
+* text=auto eol=lf
+
+# Windows batch scripts must preserve CRLF without git conversion
+*.bat -text
+*.cmd -text
+
+# Binary files
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.zip binary
+*.gz binary
+*.pdf binary
+*.mp4 binary
