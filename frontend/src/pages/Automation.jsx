@@ -1,17 +1,53 @@
 import React, { useState } from "react";
-import { PlayCircleOutlined, PlusOutlined, StopOutlined } from "@ant-design/icons";
+import { PlayCircleOutlined, PlusOutlined, RobotOutlined, SettingOutlined, StopOutlined, ThunderboltOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Form, Input, InputNumber, Modal, Select, Space, Switch, Table, Tabs, Tag, Typography, message } from "antd";
-import { automationApi } from "../api/modules";
+import {
+  Alert,
+  Button,
+  Card,
+  Col,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Row,
+  Select,
+  Space,
+  Switch,
+  Table,
+  Tabs,
+  Tag,
+  Typography,
+  message,
+} from "antd";
+import { accountsApi, automationApi, historyApi, materialsApi } from "../api/modules";
 
 export default function Automation() {
   const [ruleModal, setRuleModal] = useState(false);
   const [snapshotLog, setSnapshotLog] = useState(null);
+  const [llmModal, setLlmModal] = useState(false);
+  const [batchName, setBatchName] = useState("爆款跨户扩量基建");
+  const [batchEngine, setBatchEngine] = useState("AD_V3");
+  const [batchAccounts, setBatchAccounts] = useState([]);
+  const [batchMaterials, setBatchMaterials] = useState([]);
+  const [batchBudget, setBatchBudget] = useState(1200);
+  const [batchBid, setBatchBid] = useState(55);
+  const [batchPreview, setBatchPreview] = useState(null);
+  const [diagQuestion, setDiagQuestion] = useState("");
+  const [diagResult, setDiagResult] = useState(null);
   const qc = useQueryClient();
 
   const { data: cfg } = useQuery({ queryKey: ["auto-config"], queryFn: automationApi.getConfig });
   const { data: rulesData } = useQuery({ queryKey: ["auto-rules"], queryFn: automationApi.listRules });
   const { data: logsData } = useQuery({ queryKey: ["auto-logs"], queryFn: () => automationApi.listLogs(50) });
+  const { data: batchTasks } = useQuery({ queryKey: ["batch-tasks"], queryFn: () => automationApi.listBatchTasks(20) });
+  const { data: acctsData } = useQuery({ queryKey: ["accounts-for-batch"], queryFn: accountsApi.list });
+  const { data: matsData } = useQuery({
+    queryKey: ["materials-for-batch"],
+    queryFn: () => materialsApi.list({ board: "all", days: 14, page: 1, page_size: 40 }),
+  });
+  const { data: histData } = useQuery({ queryKey: ["history-list"], queryFn: () => historyApi.list({ days: 30, limit: 50 }) });
+  const { data: llmCfg } = useQuery({ queryKey: ["llm-config"], queryFn: historyApi.getLlmConfig });
 
   const cfgMut = useMutation({
     mutationFn: (body) => automationApi.updateConfig(body),
@@ -47,6 +83,61 @@ export default function Automation() {
     onSuccess: () => {
       message.success("审批状态已更新");
       qc.invalidateQueries({ queryKey: ["auto-logs"] });
+    },
+    onError: (e) => message.error(e.message),
+  });
+
+  const previewBatchMut = useMutation({
+    mutationFn: () =>
+      automationApi.previewBatch({
+        name: batchName,
+        engine_type: batchEngine,
+        account_ids: batchAccounts,
+        material_ids: batchMaterials,
+        daily_budget_yuan: batchBudget,
+        bid_yuan: batchBid,
+      }),
+    onSuccess: (res) => {
+      setBatchPreview(res);
+      message.success(`配额预检完成：拟建 ${res.planned_count} 个计划`);
+    },
+    onError: (e) => message.error(e.message),
+  });
+
+  const execBatchMut = useMutation({
+    mutationFn: (mode) =>
+      automationApi.executeBatch({
+        name: batchName,
+        engine_type: batchEngine,
+        mode,
+        account_ids: batchAccounts,
+        material_ids: batchMaterials,
+        daily_budget_yuan: batchBudget,
+        bid_yuan: batchBid,
+      }),
+    onSuccess: (res) => {
+      message.success(res.mode === "EXECUTE" ? `批量基建已创建 ${res.created_count} 个计划` : `DRY_RUN 演练记录已生成 (#${res.task_id})`);
+      qc.invalidateQueries({ queryKey: ["batch-tasks"] });
+      qc.invalidateQueries({ queryKey: ["history-list"] });
+    },
+    onError: (e) => message.error(e.message),
+  });
+
+  const llmSaveMut = useMutation({
+    mutationFn: historyApi.updateLlmConfig,
+    onSuccess: () => {
+      message.success("AI 模型配置已加密保存");
+      setLlmModal(false);
+      qc.invalidateQueries({ queryKey: ["llm-config"] });
+    },
+    onError: (e) => message.error(e.message),
+  });
+
+  const diagnoseMut = useMutation({
+    mutationFn: () => historyApi.diagnose({ days: 14, question: diagQuestion }),
+    onSuccess: (res) => {
+      setDiagResult(res);
+      message.success(`诊断完成 (${res.mode})`);
     },
     onError: (e) => message.error(e.message),
   });
@@ -100,17 +191,17 @@ export default function Automation() {
                   pagination={false}
                   dataSource={rulesData?.items || []}
                   columns={[
-                    { title: "规则名", dataIndex: "name" },
-                    { title: "引擎", dataIndex: "engine_type", width: 95 },
-                    { title: "条件", render: (_v, r) => `${r.metric_name} ${r.operator} ${r.threshold_value} (最低消费 ¥${r.min_cost_guard})` },
-                    { title: "动作", render: (_v, r) => `${r.action_type} (${r.action_param_pct}%)` },
+                    { title: "规则名称", dataIndex: "name", width: 200 },
+                    { title: "引擎", dataIndex: "engine_type", width: 95, render: (v) => <Tag>{v}</Tag> },
+                    { title: "条件", render: (_v, r) => `${r.metric_name} ${r.operator} ${r.threshold_value} (最低耗 ¥${r.min_cost_guard})` },
+                    { title: "动作", dataIndex: "action_type", width: 130 },
                     {
                       title: "执行模式",
                       dataIndex: "execution_mode",
                       width: 110,
                       render: (v) => <Tag color={v === "DRY_RUN" ? "default" : v === "APPROVAL" ? "gold" : "red"}>{v}</Tag>,
                     },
-                    { title: "冷却(分)", dataIndex: "cooldown_minutes", width: 80 },
+                    { title: "冷却(分)", dataIndex: "cooldown_minutes", width: 85 },
                   ]}
                 />
               ),
@@ -122,7 +213,7 @@ export default function Automation() {
                 <Table
                   size="small"
                   rowKey="id"
-                  pagination={{ pageSize: 10 }}
+                  pagination={{ pageSize: 8 }}
                   dataSource={logsData?.items || []}
                   columns={[
                     { title: "对象", dataIndex: "target_object_name", width: 180 },
@@ -154,6 +245,151 @@ export default function Automation() {
                     },
                   ]}
                 />
+              ),
+            },
+            {
+              key: "batch",
+              label: "跨户批量基建",
+              children: (
+                <Space direction="vertical" style={{ width: "100%" }} size={8}>
+                  <Card size="small" styles={{ body: { padding: "8px 12px" } }}>
+                    <Row gutter={[8, 8]} align="middle">
+                      <Col span={6}>
+                        <Input size="small" addonBefore="任务" value={batchName} onChange={(e) => setBatchName(e.target.value)} />
+                      </Col>
+                      <Col span={4}>
+                        <Select
+                          size="small"
+                          style={{ width: "100%" }}
+                          value={batchEngine}
+                          onChange={setBatchEngine}
+                          options={[{ label: "巨量 AD", value: "AD_V3" }, { label: "巨量千川", value: "QIANCHUAN" }]}
+                        />
+                      </Col>
+                      <Col span={7}>
+                        <Select
+                          mode="multiple"
+                          size="small"
+                          maxTagCount={1}
+                          style={{ width: "100%" }}
+                          placeholder="选择目标投放账户"
+                          value={batchAccounts}
+                          onChange={setBatchAccounts}
+                          options={(acctsData?.items || []).filter((a) => a.is_enabled).map((a) => ({ label: a.internal_name || a.advertiser_name, value: a.id }))}
+                        />
+                      </Col>
+                      <Col span={7}>
+                        <Select
+                          mode="multiple"
+                          size="small"
+                          maxTagCount={1}
+                          style={{ width: "100%" }}
+                          placeholder="选择复用素材 (跨户)"
+                          value={batchMaterials}
+                          onChange={setBatchMaterials}
+                          options={(matsData?.items || []).map((m) => ({ label: `${m.material_id} ${m.title.slice(0, 14)}`, value: m.material_id }))}
+                        />
+                      </Col>
+                      <Col span={6}>
+                        <InputNumber size="small" style={{ width: "100%" }} addonBefore="日预算" min={100} value={batchBudget} onChange={setBatchBudget} />
+                      </Col>
+                      <Col span={6}>
+                        <InputNumber size="small" style={{ width: "100%" }} addonBefore="出价" min={1} value={batchBid} onChange={setBatchBid} />
+                      </Col>
+                      <Col span={12}>
+                        <Space>
+                          <Button size="small" loading={previewBatchMut.isPending} onClick={() => previewBatchMut.mutate()}>
+                            1. 配额预检
+                          </Button>
+                          <Button size="small" loading={execBatchMut.isPending} onClick={() => execBatchMut.mutate("DRY_RUN")}>
+                            2. 演练(DRY_RUN)
+                          </Button>
+                          <Button size="small" type="primary" danger loading={execBatchMut.isPending} onClick={() => execBatchMut.mutate("EXECUTE")}>
+                            3. 执行基建
+                          </Button>
+                        </Space>
+                      </Col>
+                    </Row>
+                    {batchPreview && (
+                      <div style={{ marginTop: 8 }}>
+                        <Space wrap>
+                          <Tag color="blue">拟建总计划: {batchPreview.planned_count}</Tag>
+                          <Tag color={batchPreview.all_quota_ok ? "green" : "red"}>
+                            {batchPreview.all_quota_ok ? "所有账户在投配额充足" : "存在配额不足"}
+                          </Tag>
+                          {(batchPreview.quota_checks || []).map((qcItem) => (
+                            <Tag key={qcItem.account_id} color={qcItem.quota_ok ? "default" : "red"}>
+                              {qcItem.account_name}: 已用{qcItem.used}/{qcItem.limit} (余{qcItem.remaining})
+                            </Tag>
+                          ))}
+                        </Space>
+                      </div>
+                    )}
+                  </Card>
+                  <Table
+                    size="small"
+                    rowKey="id"
+                    pagination={{ pageSize: 5 }}
+                    dataSource={batchTasks?.items || []}
+                    columns={[
+                      { title: "任务名称", dataIndex: "name" },
+                      { title: "引擎", dataIndex: "engine_type", width: 95 },
+                      { title: "模式", dataIndex: "mode", width: 95 },
+                      { title: "拟建/实建", render: (_v, r) => `${r.planned_count} / ${r.created_count}`, width: 100 },
+                      { title: "状态", dataIndex: "status", width: 95, render: (v) => <Tag color={v === "executed" ? "green" : "blue"}>{v}</Tag> },
+                      { title: "时间", dataIndex: "created_at", width: 170 },
+                    ]}
+                  />
+                </Space>
+              ),
+            },
+            {
+              key: "history",
+              label: "操作时间线与 AI 诊断",
+              children: (
+                <Space direction="vertical" style={{ width: "100%" }} size={8}>
+                  <Card size="small" styles={{ body: { padding: "8px 12px" } }}>
+                    <Space wrap style={{ width: "100%", justifyContent: "space-between" }}>
+                      <Space>
+                        <Input
+                          size="small"
+                          style={{ width: 280 }}
+                          placeholder="输入诊断问题（如：为何昨消耗波动？）"
+                          value={diagQuestion}
+                          onChange={(e) => setDiagQuestion(e.target.value)}
+                        />
+                        <Button size="small" type="primary" icon={<ThunderboltOutlined />} loading={diagnoseMut.isPending} onClick={() => diagnoseMut.mutate()}>
+                          AI 归因诊断
+                        </Button>
+                        <Button size="small" icon={<SettingOutlined />} onClick={() => setLlmModal(true)}>
+                          LLM 配置 ({llmCfg?.configured ? llmCfg.model_name : "规则兜底"})
+                        </Button>
+                      </Space>
+                    </Space>
+                    {diagResult && (
+                      <Alert
+                        style={{ marginTop: 8, padding: "6px 10px" }}
+                        type="info"
+                        message={<span><b>[{diagResult.mode}]</b> {diagResult.summary}</span>}
+                        description={(diagResult.recommendations || []).join(" · ")}
+                      />
+                    )}
+                  </Card>
+                  <Table
+                    size="small"
+                    rowKey="id"
+                    pagination={{ pageSize: 6 }}
+                    dataSource={histData?.items || []}
+                    columns={[
+                      { title: "时间", dataIndex: "operated_at", width: 170 },
+                      { title: "来源", dataIndex: "source_type", width: 145, render: (v) => <Tag>{v}</Tag> },
+                      { title: "账户", dataIndex: "account_name", width: 130 },
+                      { title: "操作人", dataIndex: "operator_name", width: 110 },
+                      { title: "动作", dataIndex: "action", width: 120 },
+                      { title: "对象", dataIndex: "object_id", width: 130 },
+                    ]}
+                  />
+                </Space>
               ),
             },
           ]}
@@ -189,6 +425,38 @@ export default function Automation() {
             <Select options={[{ label: "DRY_RUN (仅记录建议，推荐)", value: "DRY_RUN" }, { label: "APPROVAL (人工审批)", value: "APPROVAL" }, { label: "AUTO (自动执行)", value: "AUTO" }]} />
           </Form.Item>
           <Button type="primary" htmlType="submit" block loading={createRuleMut.isPending}>创建规则</Button>
+        </Form>
+      </Modal>
+
+      <Modal title="配置 AI 诊断模型 (密钥加密落库，不回传明文)" open={llmModal} footer={null} onCancel={() => setLlmModal(false)}>
+        <Form
+          layout="vertical"
+          initialValues={{
+            provider_name: llmCfg?.provider_name || "openai-compatible",
+            base_url: llmCfg?.base_url || "",
+            model_name: llmCfg?.model_name || "gpt-4o-mini",
+            is_active: llmCfg?.is_active ?? true,
+          }}
+          onFinish={llmSaveMut.mutate}
+        >
+          <Form.Item name="provider_name" label="服务商">
+            <Input />
+          </Form.Item>
+          <Form.Item name="base_url" label="OpenAI 兼容 Base URL">
+            <Input placeholder="https://api.openai.com/v1" />
+          </Form.Item>
+          <Form.Item name="model_name" label="模型名称">
+            <Input />
+          </Form.Item>
+          <Form.Item name="api_key" label={`API Key (当前: ${llmCfg?.api_key_masked || "未配置"})`}>
+            <Input.Password placeholder="留空表示不修改既有密钥" />
+          </Form.Item>
+          <Form.Item name="is_active" label="启用在线 LLM (关闭则使用确定性规则引擎)" valuePropName="checked">
+            <Switch />
+          </Form.Item>
+          <Button type="primary" htmlType="submit" block loading={llmSaveMut.isPending} icon={<RobotOutlined />}>
+            保存配置
+          </Button>
         </Form>
       </Modal>
 

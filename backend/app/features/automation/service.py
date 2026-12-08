@@ -11,9 +11,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.features.sync.service import compute_selfcheck
-from app.models.ads import AdPromotion
+from app.models.ads import AdProject, AdPromotion, CreativeMaterial
 from app.models.automation import AutomationActionLog, AutomationGlobalConfig, AutomationRule
 from app.models.crm_leads import UnifiedLead
+from app.models.operations import BatchBuildTask, OperationHistory
 from app.models.platform import AdAccount
 from app.models.reports import ReportAccountDaily
 
@@ -265,3 +266,259 @@ def decide_action_log(db: Session, owner_uid: int, actor_id: int, log_id: int, a
         log.approved_by_user_id = actor_id
     db.commit()
     return {"id": log.id, "status": log.status}
+
+
+def _resolve_batch_inputs(
+    db: Session,
+    owner_uid: int,
+    *,
+    perm_scope: list[int] | None,
+    account_ids: list[int],
+    material_ids: list[str],
+) -> tuple[list[AdAccount], list[CreativeMaterial]]:
+    if not account_ids:
+        raise HTTPException(status_code=400, detail="请至少选择一个投放账户")
+    if not material_ids:
+        raise HTTPException(status_code=400, detail="请至少选择一个已过审素材")
+
+    stmt = select(AdAccount).where(
+        AdAccount.owner_user_id == owner_uid,
+        AdAccount.is_enabled.is_(True),
+        AdAccount.id.in_(account_ids),
+    )
+    if perm_scope is not None:
+        stmt = stmt.where(AdAccount.id.in_(perm_scope))
+    accts = db.execute(stmt.order_by(AdAccount.id.asc())).scalars().all()
+    if not accts:
+        raise HTTPException(status_code=400, detail="未匹配到可用且有权限的启用账户")
+
+    mats = db.execute(
+        select(CreativeMaterial).where(
+            CreativeMaterial.owner_user_id == owner_uid,
+            CreativeMaterial.material_id.in_(material_ids),
+        )
+    ).scalars().all()
+    if not mats:
+        raise HTTPException(status_code=400, detail="所选素材不存在于当前工作区")
+    return accts, mats
+
+
+def preview_batch_build(
+    db: Session,
+    owner_uid: int,
+    *,
+    perm_scope: list[int] | None,
+    name: str,
+    engine_type: str,
+    account_ids: list[int],
+    material_ids: list[str],
+    daily_budget_yuan: float,
+    bid_yuan: float,
+    target_roi: float | None,
+) -> dict[str, Any]:
+    accts, mats = _resolve_batch_inputs(
+        db, owner_uid, perm_scope=perm_scope, account_ids=account_ids, material_ids=material_ids
+    )
+    planned_per_acct = len(mats)
+    quota_checks: list[dict[str, Any]] = []
+    all_quota_ok = True
+    for a in accts:
+        limit_val = int(a.active_quota_limit or 0)
+        used_val = int(a.active_quota_used or 0)
+        remaining = max(0, limit_val - used_val) if limit_val > 0 else 999
+        ok = (limit_val <= 0) or (used_val + planned_per_acct <= limit_val)
+        if not ok:
+            all_quota_ok = False
+        warnings: list[str] = []
+        if not ok:
+            warnings.append(f"在投配额不足（剩余 {remaining}，拟建 {planned_per_acct}）")
+        if a.balance_yuan <= 0:
+            warnings.append("账户可用余额为 0")
+        quota_checks.append(
+            {
+                "account_id": a.id,
+                "account_name": a.internal_name or a.advertiser_name,
+                "engine_type": a.engine_type,
+                "used": used_val,
+                "limit": limit_val,
+                "remaining": remaining,
+                "planned": planned_per_acct,
+                "quota_ok": ok,
+                "warnings": warnings,
+            }
+        )
+
+    cfg = get_or_create_global_config(db, owner_uid)
+    return {
+        "name": name,
+        "engine_type": engine_type,
+        "account_count": len(accts),
+        "material_count": len(mats),
+        "planned_count": len(accts) * len(mats),
+        "all_quota_ok": all_quota_ok,
+        "kill_switch_enabled": cfg.kill_switch_enabled,
+        "config": {
+            "daily_budget_yuan": daily_budget_yuan,
+            "bid_yuan": bid_yuan,
+            "target_roi": target_roi,
+        },
+        "quota_checks": quota_checks,
+    }
+
+
+def execute_batch_build(
+    db: Session,
+    owner_uid: int,
+    *,
+    actor_name: str,
+    perm_scope: list[int] | None,
+    name: str,
+    engine_type: str,
+    mode: str,
+    account_ids: list[int],
+    material_ids: list[str],
+    daily_budget_yuan: float,
+    bid_yuan: float,
+    target_roi: float | None,
+) -> dict[str, Any]:
+    preview = preview_batch_build(
+        db,
+        owner_uid,
+        perm_scope=perm_scope,
+        name=name,
+        engine_type=engine_type,
+        account_ids=account_ids,
+        material_ids=material_ids,
+        daily_budget_yuan=daily_budget_yuan,
+        bid_yuan=bid_yuan,
+        target_roi=target_roi,
+    )
+    cfg = get_or_create_global_config(db, owner_uid)
+    if mode == "EXECUTE":
+        if cfg.kill_switch_enabled:
+            raise HTTPException(status_code=409, detail="全局急停开关（Kill Switch）已开启，禁止执行批量搭建")
+        if not preview["all_quota_ok"]:
+            raise HTTPException(status_code=400, detail="存在账户在投配额不足，请调整目标账户或减少素材数量")
+
+    accts, mats = _resolve_batch_inputs(
+        db, owner_uid, perm_scope=perm_scope, account_ids=account_ids, material_ids=material_ids
+    )
+    planned_count = len(accts) * len(mats)
+    task = BatchBuildTask(
+        owner_user_id=owner_uid,
+        name=name.strip(),
+        engine_type=engine_type,
+        mode=mode,
+        account_ids_json=json.dumps([a.id for a in accts]),
+        material_ids_json=json.dumps([m.material_id for m in mats]),
+        config_json=json.dumps(preview["config"], ensure_ascii=False),
+        quota_check_json=json.dumps(preview["quota_checks"], ensure_ascii=False),
+        planned_count=planned_count,
+        created_count=0,
+        status="dry_run" if mode == "DRY_RUN" else "executed",
+    )
+    db.add(task)
+    db.flush()
+
+    created_count = 0
+    now = _utcnow()
+    if mode == "EXECUTE":
+        for a in accts:
+            proj = db.execute(select(AdProject).where(AdProject.account_id == a.id).limit(1)).scalars().first()
+            for m in mats:
+                promo_pid = f"BATCH_{task.id}_{a.id}_{m.material_id}"
+                existing_p = db.execute(
+                    select(AdPromotion).where(
+                        AdPromotion.account_id == a.id,
+                        AdPromotion.platform_promotion_id == promo_pid,
+                    )
+                ).scalars().first()
+                if existing_p is None:
+                    db.add(
+                        AdPromotion(
+                            account_id=a.id,
+                            ad_project_id=proj.id if proj else None,
+                            platform_promotion_id=promo_pid,
+                            name=f"{name[:40]}-{m.material_id}",
+                            status="ENABLE",
+                            learning_status="LEARNING",
+                            budget_yuan=daily_budget_yuan,
+                            bid_yuan=bid_yuan,
+                            target_roi=target_roi,
+                        )
+                    )
+                created_count += 1
+            a.active_quota_used = int(a.active_quota_used or 0) + len(mats)
+            db.add(
+                OperationHistory(
+                    owner_user_id=owner_uid,
+                    account_id=a.id,
+                    source_type="BATCH_BUILDER",
+                    operator_name=actor_name,
+                    object_type="PROMOTION",
+                    object_id=f"batch_task:{task.id}",
+                    action="BATCH_CREATE",
+                    detail_json=json.dumps(
+                        {"task_id": task.id, "materials": [m.material_id for m in mats], "budget": daily_budget_yuan},
+                        ensure_ascii=False,
+                    ),
+                    operated_at=now,
+                )
+            )
+        task.created_count = created_count
+    else:
+        db.add(
+            OperationHistory(
+                owner_user_id=owner_uid,
+                account_id=accts[0].id,
+                source_type="BATCH_BUILDER",
+                operator_name=actor_name,
+                object_type="PROMOTION",
+                object_id=f"batch_task:{task.id}",
+                action="BATCH_DRY_RUN",
+                detail_json=json.dumps({"task_id": task.id, "planned_count": planned_count}, ensure_ascii=False),
+                operated_at=now,
+            )
+        )
+
+    db.commit()
+    db.refresh(task)
+    return {
+        "task_id": task.id,
+        "name": task.name,
+        "engine_type": task.engine_type,
+        "mode": task.mode,
+        "status": task.status,
+        "planned_count": task.planned_count,
+        "created_count": task.created_count,
+        "quota_checks": preview["quota_checks"],
+        "created_at": task.created_at.isoformat() + "Z",
+    }
+
+
+def list_batch_tasks(db: Session, owner_uid: int, limit: int = 30) -> dict[str, Any]:
+    rows = db.execute(
+        select(BatchBuildTask)
+        .where(BatchBuildTask.owner_user_id == owner_uid)
+        .order_by(BatchBuildTask.id.desc())
+        .limit(limit)
+    ).scalars().all()
+    return {
+        "items": [
+            {
+                "id": t.id,
+                "name": t.name,
+                "engine_type": t.engine_type,
+                "mode": t.mode,
+                "account_ids": json.loads(t.account_ids_json or "[]"),
+                "material_ids": json.loads(t.material_ids_json or "[]"),
+                "config": json.loads(t.config_json or "{}"),
+                "quota_checks": json.loads(t.quota_check_json or "[]"),
+                "planned_count": t.planned_count,
+                "created_count": t.created_count,
+                "status": t.status,
+                "created_at": t.created_at.isoformat() + "Z",
+            }
+            for t in rows
+        ]
+    }

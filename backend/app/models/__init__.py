@@ -4,6 +4,7 @@ from app.models.ads import AdProject, AdPromotion, CreativeMaterial
 from app.models.auth import AuditLog, RoleTemplate, User, Workspace
 from app.models.automation import AutomationActionLog, AutomationGlobalConfig, AutomationRule
 from app.models.crm_leads import CapiEventLog, CrmOrder, CrmSyncState, UnifiedLead
+from app.models.operations import BatchBuildTask, LlmConfig, OperationHistory
 from app.models.platform import AdAccount, AppCredential, OAuthToken, Project
 from app.models.reports import (
     ReportAccountDaily,
@@ -37,4 +38,7 @@ __all__ = [
     "AutomationGlobalConfig",
     "AutomationRule",
     "AutomationActionLog",
+    "OperationHistory",
+    "BatchBuildTask",
+    "LlmConfig",
 ]

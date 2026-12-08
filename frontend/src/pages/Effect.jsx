@@ -1,7 +1,22 @@
 import React, { useState } from "react";
-import { DownloadOutlined, InfoCircleOutlined } from "@ant-design/icons";
+import { DownloadOutlined, EyeOutlined, InfoCircleOutlined } from "@ant-design/icons";
 import { useQuery } from "@tanstack/react-query";
-import { Alert, Button, Card, Input, Modal, Segmented, Select, Space, Table, Tag, Tooltip, Typography } from "antd";
+import {
+  Alert,
+  Button,
+  Card,
+  Drawer,
+  Input,
+  Modal,
+  Segmented,
+  Select,
+  Space,
+  Table,
+  Tag,
+  Tooltip,
+  Typography,
+} from "antd";
+import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from "recharts";
 import { effectApi } from "../api/modules";
 
 export default function Effect() {
@@ -16,6 +31,7 @@ export default function Effect() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(12);
   const [caliberOpen, setCaliberOpen] = useState(false);
+  const [detailRow, setDetailRow] = useState(null);
 
   const { data: meta } = useQuery({
     queryKey: ["effect-meta"],
@@ -38,6 +54,28 @@ export default function Effect() {
   const { data, isFetching } = useQuery({
     queryKey: ["effect-summary", queryParams],
     queryFn: () => effectApi.summary(queryParams),
+  });
+
+  const { data: weeklyData } = useQuery({
+    queryKey: ["effect-weekly-trend", accounts, projectId],
+    queryFn: () =>
+      effectApi.weeklyTrend({
+        accounts: accounts.length ? accounts : undefined,
+        project_id: projectId,
+        weeks: 8,
+      }),
+  });
+
+  const { data: detailData, isFetching: detailLoading } = useQuery({
+    queryKey: ["effect-detail", detailRow?.row_key, dims, days, accounts, projectId],
+    enabled: Boolean(detailRow),
+    queryFn: () =>
+      effectApi.detail(detailRow.row_key, {
+        dims,
+        days,
+        accounts: accounts.length ? accounts : undefined,
+        project_id: projectId,
+      }),
   });
 
   const s = data?.summary || {};
@@ -64,7 +102,9 @@ export default function Effect() {
       render: (val, row) => (
         <Space size={4}>
           <Tooltip title={`${val} (${row.row_key})`}>
-            <span className="ellipsis-title-cell">{val}</span>
+            <a onClick={() => setDetailRow(row)} className="ellipsis-title-cell">
+              {val}
+            </a>
           </Tooltip>
           {hasMaterialDim && row.roi_early && (
             <Tooltip title={`已投 ${row.days_running} 天 < 90天P90成熟期 (${data?.mature_after_days} 天)，客户尚在决策期`}>
@@ -146,11 +186,19 @@ export default function Effect() {
         </Tooltip>
       ),
     },
+    {
+      title: "下钻",
+      width: 72,
+      render: (_v, row) => (
+        <Button size="small" type="link" icon={<EyeOutlined />} onClick={() => setDetailRow(row)}>
+          详情
+        </Button>
+      ),
+    },
   ];
 
   return (
     <div style={{ height: "100%", display: "flex", flexDirection: "column", gap: 6, overflow: "hidden" }}>
-      {/* 工具栏（独立筛选 vs 维度，禁用"归因"下拉） */}
       <Card size="small" className="page-fixed-bar" styles={{ body: { padding: "6px 10px" } }}>
         <Space wrap size={8} style={{ width: "100%", justifyContent: "space-between" }}>
           <Space wrap size={8}>
@@ -291,6 +339,21 @@ export default function Effect() {
         </Card>
       </div>
 
+      {/* 周度趋势固定条（flex: 0 0 auto，45s TTL缓存支持） */}
+      <Card
+        size="small"
+        className="page-fixed-bar effect-weekly-bar"
+        styles={{ body: { padding: "5px 10px", display: "flex", alignItems: "center", gap: 8, overflowX: "auto", whiteSpace: "nowrap" } }}
+      >
+        <Typography.Text strong style={{ fontSize: 12 }}>周度 ROI 趋势:</Typography.Text>
+        {(weeklyData?.items || []).map((wk) => (
+          <Tag key={wk.week} color={wk.roi_first >= 1 ? "red" : "blue"} style={{ margin: 0 }}>
+            {wk.week}: 耗¥{Number(wk.cost).toLocaleString()} · 首次ROI {wk.roi_first != null ? wk.roi_first.toFixed(2) : "—"}
+          </Tag>
+        ))}
+        {!(weeklyData?.items || []).length && <Typography.Text type="secondary" style={{ fontSize: 12 }}>暂无周度趋势</Typography.Text>}
+      </Card>
+
       {/* 单行勾稽条（Handbook 07 §5） */}
       <Alert
         className="page-fixed-bar effect-reconcile-bar"
@@ -357,6 +420,58 @@ export default function Effect() {
           ]}
         />
       </Modal>
+
+      <Drawer
+        title={`对象逐日下钻详情：${detailRow?.label || ""}`}
+        open={Boolean(detailRow)}
+        onClose={() => setDetailRow(null)}
+        width={680}
+      >
+        {detailRow && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            {detailData?.material && (
+              <Card size="small" title="素材档案">
+                <Space wrap>
+                  <Tag>ID: {detailData.material.material_id}</Tag>
+                  <Tag>MD5: {detailData.material.material_md5}</Tag>
+                  <Tag>编导: {detailData.material.director || "—"}</Tag>
+                  <Tag>剪辑: {detailData.material.editor || "—"}</Tag>
+                  {detailData.material.manual_tag && <Tag color="green">{detailData.material.manual_tag}</Tag>}
+                </Space>
+              </Card>
+            )}
+            <Card size="small" title="逐日消耗 vs 成交趋势" loading={detailLoading} styles={{ body: { height: 210 } }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={detailData?.daily_trend || []}>
+                  <CartesianGrid strokeDasharray="3 3" />
+                  <XAxis dataKey="date" tick={{ fontSize: 11 }} />
+                  <YAxis tick={{ fontSize: 11 }} />
+                  <ChartTooltip />
+                  <Legend />
+                  <Line type="monotone" dataKey="cost" name="消耗(元)" stroke="#1677ff" dot={false} />
+                  <Line type="monotone" dataKey="first_amount" name="首单成交(元)" stroke="#cf1322" dot={false} />
+                </LineChart>
+              </ResponsiveContainer>
+            </Card>
+            <Card size="small" title={`关联成交订单 (${(detailData?.recent_orders || []).length})`}>
+              <Table
+                size="small"
+                pagination={{ pageSize: 5 }}
+                rowKey="external_order_id"
+                dataSource={detailData?.recent_orders || []}
+                columns={[
+                  { title: "订单号", dataIndex: "external_order_id", width: 120 },
+                  { title: "成交日", dataIndex: "buy_date", width: 95 },
+                  { title: "进线日", dataIndex: "lead_date", width: 95 },
+                  { title: "周期(天)", dataIndex: "conv_days", width: 75, render: (v) => (v != null ? `${v}d` : "—") },
+                  { title: "金额", dataIndex: "amount_yuan", render: (v) => `¥${v}` },
+                  { title: "首/续", dataIndex: "is_first_order", width: 65, render: (v) => (v ? <Tag color="blue">首单</Tag> : <Tag>续费</Tag>) },
+                ]}
+              />
+            </Card>
+          </div>
+        )}
+      </Drawer>
     </div>
   );
 }

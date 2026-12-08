@@ -8,6 +8,7 @@ import {
   RiseOutlined,
   RobotOutlined,
   StopOutlined,
+  TableOutlined,
   TeamOutlined,
 } from "@ant-design/icons";
 import { useQuery } from "@tanstack/react-query";
@@ -18,10 +19,11 @@ import { useAuth } from "../store/AuthContext";
 
 const { Header, Sider, Content } = AntLayout;
 
-export const FULL_BLEED_ROUTES = ["/effect", "/materials", "/funnel", "/automation"];
+export const FULL_BLEED_ROUTES = ["/bi", "/effect", "/materials", "/funnel", "/automation"];
 
 const MENU_ITEMS = [
   { key: "/", pageKey: "overview", icon: <DashboardOutlined />, label: "总览驾驶舱" },
+  { key: "/bi", pageKey: "overview", icon: <TableOutlined />, label: "多维透视报表" },
   { key: "/effect", pageKey: "effect", icon: <RiseOutlined />, label: "投放效果 ROI" },
   { key: "/funnel", pageKey: "funnel", icon: <FunnelPlotOutlined />, label: "客服留资与回传" },
   { key: "/materials", pageKey: "materials", icon: <FireOutlined />, label: "爆款与潜力素材" },
@@ -97,7 +99,7 @@ export default function AppLayout() {
           </Space>
           <Space size={12}>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              v{health?.version || "0.2.0"}
+              v{health?.version || "0.3.0"}
             </Typography.Text>
             <Tag color={user?.role === "admin" ? "blue" : user?.role === "viewer" ? "default" : "cyan"}>
               {user?.display_name || user?.email} ({user?.role})

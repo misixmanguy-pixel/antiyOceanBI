@@ -1,4 +1,4 @@
-"""Playwright 1366x768 UI smoke test across all routes (Handbook 10 §3 & §4)."""
+"""Playwright 1366x768 UI smoke test across all 8 routes (Handbook 10 §3 & §4)."""
 
 from __future__ import annotations
 
@@ -35,9 +35,17 @@ def run_ui_smoke(base_url: str, email: str, password: str) -> tuple[bool, str]:
         if not scroll_ok:
             errors.append("Overview triggered document-level scroll")
 
-        # 3. Effect /effect (4-caliber ROI + reconcile bar + specific controls + NO 归因)
+        # 3. Pivot BI /bi (full-bleed matrix + 4-series chart, zero doc scroll)
+        page.goto(f"{base_url}/bi", wait_until="domcontentloaded")
+        page.wait_for_selector(".pivot-matrix-table .ant-table-row", timeout=15000)
+        scroll_ok_bi = page.evaluate("() => document.documentElement.scrollHeight === window.innerHeight")
+        if not scroll_ok_bi:
+            errors.append("PivotBI triggered document-level scroll")
+
+        # 4. Effect /effect (4-caliber ROI + weekly bar >= 36px + reconcile bar + NO doc scroll)
         page.goto(f"{base_url}/effect", wait_until="domcontentloaded")
         page.wait_for_selector(".effect-reconcile-bar", timeout=15000)
+        page.wait_for_selector(".effect-weekly-bar", timeout=10000)
         page.wait_for_selector(".effect-data-table .ant-table-row", timeout=15000)
         page.wait_for_selector(".effect-account-select", timeout=10000)
         page.wait_for_selector(".effect-dim-select", timeout=10000)
@@ -45,24 +53,27 @@ def run_ui_smoke(base_url: str, email: str, password: str) -> tuple[bool, str]:
         kpi_count = page.locator(".effect-kpi-card").count()
         if kpi_count < 4:
             errors.append(f"Expected >=4 ROI cards, got {kpi_count}")
+        weekly_box = page.locator(".effect-weekly-bar").bounding_box()
+        if not weekly_box or weekly_box["height"] < 36:
+            errors.append(f"Expected .effect-weekly-bar height >= 36px, got {weekly_box}")
         scroll_ok_eff = page.evaluate("() => document.documentElement.scrollHeight === window.innerHeight")
         if not scroll_ok_eff:
             errors.append("Effect page triggered document-level scroll")
 
-        # 4. Funnel /funnel
+        # 5. Funnel /funnel
         page.goto(f"{base_url}/funnel", wait_until="domcontentloaded")
         page.wait_for_selector(".ant-table-row", timeout=15000)
 
-        # 5. Materials /materials
+        # 6. Materials /materials
         page.goto(f"{base_url}/materials", wait_until="domcontentloaded")
         page.wait_for_selector(".materials-data-table .ant-table-row", timeout=15000)
 
-        # 6. Automation /automation
+        # 7. Automation /automation
         page.goto(f"{base_url}/automation", wait_until="domcontentloaded")
         page.wait_for_selector(".automation-kill-switch", timeout=15000)
         page.wait_for_selector(".ant-table-row", timeout=15000)
 
-        # 7. Apps & Users
+        # 8. Apps & Users
         page.goto(f"{base_url}/apps", wait_until="domcontentloaded")
         page.wait_for_selector(".ant-table-row", timeout=15000)
         page.goto(f"{base_url}/users", wait_until="domcontentloaded")
@@ -78,4 +89,4 @@ def run_ui_smoke(base_url: str, email: str, password: str) -> tuple[bool, str]:
     if errors:
         # 规则（Handbook 10 §3.4）：所有失败原因合并为最后一行输出
         return False, " | ".join(errors)
-    return True, "ui_smoke passed (1366x768 across 7 routes, 0 console errors, 0 5xx, no doc scroll)"
+    return True, "ui_smoke passed (1366x768 across 8 routes, .effect-weekly-bar OK, 0 console errors, 0 5xx, no doc scroll)"

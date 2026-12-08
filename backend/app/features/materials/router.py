@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -45,6 +46,36 @@ def materials_list(
         q=q,
         page=page,
         page_size=page_size,
+    )
+
+
+@router.get("/patterns")
+def materials_patterns(
+    days: int = Query(default=30, ge=1, le=180),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return service.analyze_title_patterns(db, data_uid(user), perm_scope=clamp_accounts(user), days=days)
+
+
+@router.get("/export-pack")
+def materials_export_pack(
+    board: str = Query(default="all", pattern="^(all|now|engaging|potential|past)$"),
+    days: int = Query(default=7, ge=1, le=90),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    payload = service.build_export_zip(
+        db,
+        data_uid(user),
+        perm_scope=clamp_accounts(user),
+        board=board,
+        days=days,
+    )
+    return Response(
+        content=payload,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="materials_{board}_{days}d.zip"'},
     )
 
 

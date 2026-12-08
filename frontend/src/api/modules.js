@@ -25,11 +25,15 @@ export const systemApi = {
 export const reportsApi = {
   overview: (params) => client.get("/v1/reports/overview", { params }),
   realtime: (params) => client.get("/v1/reports/realtime", { params }),
+  pivot: (params) => client.get("/v1/reports/pivot", { params }),
+  timeline: (params) => client.get("/v1/reports/timeline", { params }),
 };
 
 export const effectApi = {
   meta: () => client.get("/v1/effect/meta"),
   summary: (params) => client.get("/v1/effect/summary", { params }),
+  weeklyTrend: (params) => client.get("/v1/effect/weekly-trend", { params }),
+  detail: (rowKey, params) => client.get(`/v1/effect/detail/${encodeURIComponent(rowKey)}`, { params }),
   exportCsv: async (params) => {
     const sp = new URLSearchParams();
     Object.entries(params || {}).forEach(([k, v]) => {
@@ -47,6 +51,11 @@ export const effectApi = {
   },
 };
 
+export const crmApi = {
+  importOrdersCsv: (csv_text) => client.post("/v1/crm/orders/import", { csv_text }),
+  reconcile: () => client.get("/v1/crm/reconcile"),
+};
+
 export const funnelApi = {
   meta: () => client.get("/v1/funnel/meta"),
   summary: (params) => client.get("/v1/funnel/summary", { params }),
@@ -54,12 +63,30 @@ export const funnelApi = {
   listLeads: (params) => client.get("/v1/leads", { params }),
   listCapiLogs: (params) => client.get("/v1/capi/logs", { params }),
   dispatchCapi: (data) => client.post("/v1/capi/dispatch", data),
+  ingestDouyinIm: (payload) => client.post("/v1/webhooks/douyin-im", payload),
+  ingestCsSaas: (payload) => client.post("/v1/webhooks/cs-saas", payload),
+  ingestWecom: (payload) => client.post("/v1/webhooks/wecom-acquisition", payload),
 };
 
 export const materialsApi = {
   meta: () => client.get("/v1/materials/meta"),
   list: (params) => client.get("/v1/materials/list", { params }),
+  patterns: (params) => client.get("/v1/materials/patterns", { params }),
   tag: (id, manual_tag) => client.post(`/v1/materials/${encodeURIComponent(id)}/tag`, { manual_tag }),
+  exportPack: async (params) => {
+    const sp = new URLSearchParams();
+    Object.entries(params || {}).forEach(([k, v]) => {
+      if (v === undefined || v === null || v === "") return;
+      sp.append(k, String(v));
+    });
+    const token = getStoredAccessToken();
+    const res = await fetch(`/api/v1/materials/export-pack?${sp.toString()}`, {
+      credentials: "include",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) throw new Error("打包下载失败");
+    return res.blob();
+  },
 };
 
 export const automationApi = {
@@ -73,6 +100,16 @@ export const automationApi = {
   listLogs: (limit = 50) => client.get("/v1/automation/logs", { params: { limit } }),
   approveLog: (id) => client.post(`/v1/automation/logs/${id}/approve`),
   rejectLog: (id) => client.post(`/v1/automation/logs/${id}/reject`),
+  previewBatch: (data) => client.post("/v1/automation/batch/preview", data),
+  executeBatch: (data) => client.post("/v1/automation/batch/execute", data),
+  listBatchTasks: (limit = 30) => client.get("/v1/automation/batch/tasks", { params: { limit } }),
+};
+
+export const historyApi = {
+  list: (params) => client.get("/v1/history/list", { params }),
+  getLlmConfig: () => client.get("/v1/history/llm-config"),
+  updateLlmConfig: (data) => client.put("/v1/history/llm-config", data),
+  diagnose: (data) => client.post("/v1/history/diagnose", data),
 };
 
 export const accountsApi = {

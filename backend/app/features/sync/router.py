@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import math
 import subprocess
 import time
 from datetime import timedelta
+from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select, text
@@ -13,11 +15,12 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.database import as_date_str, get_db
 from app.features.sync import service as sync_service
+from app.models.ads import CreativeMaterial
 from app.models.auth import User
 from app.models.automation import AutomationGlobalConfig
-from app.models.crm_leads import UnifiedLead
-from app.models.platform import AdAccount
-from app.models.reports import ReportAccountDaily, ReportRealtimeSnapshot, SyncTask
+from app.models.crm_leads import CrmOrder, UnifiedLead
+from app.models.platform import AdAccount, Project
+from app.models.reports import ReportAccountDaily, ReportMaterialDaily, ReportRealtimeSnapshot, SyncTask
 from app.utils.guards import admin_only, member_up, require_token_writer
 from app.utils.perm import clamp_accounts
 from app.utils.scope import data_uid
@@ -342,4 +345,349 @@ def reports_realtime(
             "ctr": round(tot_clk / tot_imp, 4) if tot_imp > 0 else None,
             "platform_gmv": round(tot_gmv, 2),
         },
+    }
+
+
+def _pivot_bucket(dt: Any, granularity: str) -> str:
+    d_obj = sync_service.as_date_obj(dt)
+    if d_obj is None:
+        return "unknown"
+    if granularity == "day":
+        return d_obj.isoformat()
+    if granularity == "week":
+        iso = d_obj.isocalendar()
+        return f"{iso.year}-W{iso.week:02d}"
+    if granularity == "month":
+        return d_obj.strftime("%Y-%m")
+    return "全部汇总"
+
+
+@reports_router.get("/pivot")
+def reports_pivot(
+    granularity: str = Query(default="day", pattern="^(day|week|month|total)$"),
+    row_dim: str = Query(default="account", pattern="^(account|project|engine|director|material)$"),
+    metric: str = Query(default="cost", pattern="^(cost|impressions|clicks|valid_leads|conversions|platform_gmv|first_amount)$"),
+    days: int = Query(default=30, ge=1, le=365),
+    accounts: list[int] | None = Query(default=None),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    owner_uid = data_uid(user)
+    acct_scope = clamp_accounts(user, accounts)
+    acct_stmt = select(AdAccount).where(AdAccount.owner_user_id == owner_uid, AdAccount.is_enabled.is_(True))
+    if acct_scope is not None:
+        acct_stmt = acct_stmt.where(AdAccount.id.in_(acct_scope))
+    acct_rows = db.execute(acct_stmt.order_by(AdAccount.id.asc())).scalars().all()
+    acct_ids = [a.id for a in acct_rows] or [-1]
+    acct_map = {a.id: a for a in acct_rows}
+    proj_map = {
+        p.id: p.name
+        for p in db.execute(select(Project).where(Project.owner_user_id == owner_uid)).scalars().all()
+    }
+
+    latest_str = as_date_str(
+        db.execute(select(func.max(ReportAccountDaily.stat_date)).where(ReportAccountDaily.account_id.in_(acct_ids))).scalar()
+    )
+    if not latest_str:
+        return {
+            "granularity": granularity,
+            "row_dim": row_dim,
+            "metric": metric,
+            "window": {"start": None, "end": None, "days": 0},
+            "columns": [],
+            "rows": [],
+            "grand_total": 0.0,
+            "mom_warning": None,
+        }
+
+    end_dt = sync_service.as_date_obj(latest_str)
+    start_dt = end_dt - timedelta(days=days - 1)
+
+    def _acct_row_key_label(aid: int | None) -> tuple[str, str]:
+        a = acct_map.get(aid or -1)
+        if row_dim == "project":
+            pid = a.project_id if a and a.project_id else 0
+            return f"proj:{pid}", proj_map.get(pid, "未分项目") if pid else "未分项目"
+        if row_dim == "engine":
+            eng = a.engine_type if a else "AD_V3"
+            return f"eng:{eng}", ("巨量千川" if eng == "QIANCHUAN" else "巨量营销 AD")
+        return f"acct:{aid}", (a.internal_name or a.advertiser_name) if a else str(aid)
+
+    mat_meta_map: dict[str, CreativeMaterial] = {}
+    if row_dim in ("director", "material"):
+        for m in db.execute(select(CreativeMaterial).where(CreativeMaterial.owner_user_id == owner_uid)).scalars().all():
+            mat_meta_map[m.material_id] = m
+
+    def _mat_row_key_label(mid: str) -> tuple[str, str]:
+        m = mat_meta_map.get(mid)
+        if row_dim == "director":
+            d_name = (m.director if m and m.director else "") or "未标注编导"
+            return f"dir:{d_name}", d_name
+        return f"mat:{mid}", ((m.title or mid) if m else (mid or "未归因素材"))
+
+    matrix: dict[str, dict[str, float]] = {}
+    row_labels: dict[str, str] = {}
+    col_dates: dict[str, set] = {}
+
+    def _add_val(rk: str, rlabel: str, dt_val: Any, val: float) -> None:
+        d_obj = sync_service.as_date_obj(dt_val)
+        if d_obj is None:
+            return
+        ck = _pivot_bucket(d_obj, granularity)
+        row_labels[rk] = rlabel
+        col_dates.setdefault(ck, set()).add(d_obj)
+        bucket_map = matrix.setdefault(rk, {})
+        bucket_map[ck] = bucket_map.get(ck, 0.0) + float(val or 0.0)
+
+    if metric == "valid_leads":
+        leads = db.execute(
+            select(UnifiedLead).where(
+                UnifiedLead.owner_user_id == owner_uid,
+                UnifiedLead.account_id.in_(acct_ids),
+                UnifiedLead.lead_date >= start_dt,
+                UnifiedLead.lead_date <= end_dt,
+                UnifiedLead.is_valid_lead.is_(True),
+            )
+        ).scalars().all()
+        for l in leads:
+            rk, rlabel = (
+                _mat_row_key_label(l.material_id or "UNATTRIBUTED")
+                if row_dim in ("director", "material")
+                else _acct_row_key_label(l.account_id)
+            )
+            _add_val(rk, rlabel, l.lead_date, 1.0)
+    elif metric == "first_amount":
+        orders = db.execute(
+            select(CrmOrder).where(
+                CrmOrder.owner_user_id == owner_uid,
+                CrmOrder.account_id.in_(acct_ids),
+                CrmOrder.buy_date >= start_dt,
+                CrmOrder.buy_date <= end_dt,
+                CrmOrder.is_first_order.is_(True),
+                CrmOrder.amount_yuan > 0,
+            )
+        ).scalars().all()
+        for o in orders:
+            rk, rlabel = (
+                _mat_row_key_label(o.material_id or "UNATTRIBUTED")
+                if row_dim in ("director", "material")
+                else _acct_row_key_label(o.account_id)
+            )
+            _add_val(rk, rlabel, o.buy_date, o.amount_yuan)
+    elif row_dim in ("director", "material"):
+        mrows = db.execute(
+            select(ReportMaterialDaily).where(
+                ReportMaterialDaily.account_id.in_(acct_ids),
+                ReportMaterialDaily.stat_date >= start_dt,
+                ReportMaterialDaily.stat_date <= end_dt,
+            )
+        ).scalars().all()
+        for r in mrows:
+            rk, rlabel = _mat_row_key_label(r.material_id)
+            _add_val(rk, rlabel, r.stat_date, float(getattr(r, metric, 0.0) or 0.0))
+    else:
+        arows = db.execute(
+            select(ReportAccountDaily).where(
+                ReportAccountDaily.account_id.in_(acct_ids),
+                ReportAccountDaily.stat_date >= start_dt,
+                ReportAccountDaily.stat_date <= end_dt,
+            )
+        ).scalars().all()
+        for r in arows:
+            rk, rlabel = _acct_row_key_label(r.account_id)
+            _add_val(rk, rlabel, r.stat_date, float(getattr(r, metric, 0.0) or 0.0))
+
+    col_keys = sorted(col_dates.keys())
+    max_cell = 0.0
+    for rmap in matrix.values():
+        for v in rmap.values():
+            if v > max_cell:
+                max_cell = v
+
+    columns: list[dict[str, Any]] = []
+    mom_warning: str | None = None
+    for idx, ck in enumerate(col_keys):
+        d_cnt = len(col_dates[ck])
+        prev_cnt = len(col_dates[col_keys[idx - 1]]) if idx > 0 else d_cnt
+        comparable = True
+        if granularity in ("week", "month") and idx > 0 and prev_cnt > 0 and d_cnt < max(1, int(math.ceil(prev_cnt * 0.8))):
+            comparable = False
+            if idx == len(col_keys) - 1:
+                mom_warning = f"周期 {ck} 仅覆盖 {d_cnt} 天（上期 {prev_cnt} 天），环比口径不可直接对比"
+        col_sum = round(sum(matrix[rk].get(ck, 0.0) for rk in matrix), 2)
+        columns.append({"key": ck, "days_covered": d_cnt, "comparable": comparable, "total": col_sum})
+
+    last_ck = col_keys[-1] if col_keys else None
+    prev_ck = col_keys[-2] if len(col_keys) >= 2 else None
+    last_comparable = columns[-1]["comparable"] if columns else True
+
+    rows_out: list[dict[str, Any]] = []
+    for rk, cells in matrix.items():
+        row_total = round(sum(cells.values()), 2)
+        cell_objs: dict[str, dict[str, float]] = {}
+        for ck in col_keys:
+            val = round(cells.get(ck, 0.0), 2)
+            heat = round(math.log1p(max(0.0, val)) / math.log1p(max_cell), 4) if (max_cell > 0 and val > 0) else 0.0
+            cell_objs[ck] = {"value": val, "heat_score": heat}
+        mom_pct = None
+        if last_ck and prev_ck:
+            pv = cells.get(prev_ck, 0.0)
+            cv = cells.get(last_ck, 0.0)
+            if pv > 0:
+                mom_pct = round(((cv - pv) / pv) * 100.0, 1)
+        rows_out.append(
+            {
+                "key": rk,
+                "label": row_labels.get(rk, rk),
+                "total": row_total,
+                "mom_pct": mom_pct,
+                "comparable": last_comparable,
+                "cells": cell_objs,
+            }
+        )
+    rows_out.sort(key=lambda r: r["total"], reverse=True)
+
+    return {
+        "granularity": granularity,
+        "row_dim": row_dim,
+        "metric": metric,
+        "window": {"start": start_dt.isoformat(), "end": end_dt.isoformat(), "days": (end_dt - start_dt).days + 1},
+        "columns": columns,
+        "rows": rows_out,
+        "grand_total": round(sum(r["total"] for r in rows_out), 2),
+        "mom_warning": mom_warning,
+    }
+
+
+@reports_router.get("/timeline")
+def reports_timeline(
+    object_keys: list[str] | None = Query(default=None),
+    row_dim: str = Query(default="account", pattern="^(account|project|engine|material)$"),
+    metric: str = Query(default="cost", pattern="^(cost|impressions|clicks|valid_leads|platform_gmv)$"),
+    days: int = Query(default=14, ge=1, le=90),
+    accounts: list[int] | None = Query(default=None),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    owner_uid = data_uid(user)
+    acct_scope = clamp_accounts(user, accounts)
+    acct_stmt = select(AdAccount).where(AdAccount.owner_user_id == owner_uid, AdAccount.is_enabled.is_(True))
+    if acct_scope is not None:
+        acct_stmt = acct_stmt.where(AdAccount.id.in_(acct_scope))
+    acct_rows = db.execute(acct_stmt.order_by(AdAccount.id.asc())).scalars().all()
+    acct_ids = [a.id for a in acct_rows] or [-1]
+    acct_map = {a.id: a for a in acct_rows}
+    proj_map = {
+        p.id: p.name
+        for p in db.execute(select(Project).where(Project.owner_user_id == owner_uid)).scalars().all()
+    }
+
+    latest_str = as_date_str(
+        db.execute(select(func.max(ReportAccountDaily.stat_date)).where(ReportAccountDaily.account_id.in_(acct_ids))).scalar()
+    )
+    if not latest_str:
+        return {"dates": [], "series": [], "max_objects": 4}
+
+    end_dt = sync_service.as_date_obj(latest_str)
+    start_dt = end_dt - timedelta(days=days - 1)
+    date_list = [(start_dt + timedelta(days=i)).isoformat() for i in range((end_dt - start_dt).days + 1)]
+
+    requested_keys: list[str] = []
+    for raw_item in object_keys or []:
+        for part in str(raw_item).split(","):
+            p = part.strip()
+            if p and p not in requested_keys:
+                requested_keys.append(p)
+    requested_keys = requested_keys[:4]
+
+    mat_meta_map: dict[str, CreativeMaterial] = {}
+    if row_dim == "material":
+        for m in db.execute(select(CreativeMaterial).where(CreativeMaterial.owner_user_id == owner_uid)).scalars().all():
+            mat_meta_map[m.material_id] = m
+
+    def _obj_key_label(aid: int | None, mid: str = "") -> tuple[str, str]:
+        if row_dim == "material":
+            m = mat_meta_map.get(mid)
+            return f"mat:{mid}", (m.title or mid) if m else mid
+        a = acct_map.get(aid or -1)
+        if row_dim == "project":
+            pid = a.project_id if a and a.project_id else 0
+            return f"proj:{pid}", proj_map.get(pid, "未分项目") if pid else "未分项目"
+        if row_dim == "engine":
+            eng = a.engine_type if a else "AD_V3"
+            return f"eng:{eng}", ("巨量千川" if eng == "QIANCHUAN" else "巨量营销 AD")
+        return f"acct:{aid}", (a.internal_name or a.advertiser_name) if a else str(aid)
+
+    by_obj_date: dict[str, dict[str, float]] = {}
+    labels: dict[str, str] = {}
+    if metric == "valid_leads":
+        for l in db.execute(
+            select(UnifiedLead).where(
+                UnifiedLead.owner_user_id == owner_uid,
+                UnifiedLead.account_id.in_(acct_ids),
+                UnifiedLead.lead_date >= start_dt,
+                UnifiedLead.lead_date <= end_dt,
+                UnifiedLead.is_valid_lead.is_(True),
+            )
+        ).scalars().all():
+            ok, ol = _obj_key_label(l.account_id, l.material_id)
+            labels[ok] = ol
+            d_str = as_date_str(l.lead_date) or ""
+            if d_str:
+                m = by_obj_date.setdefault(ok, {})
+                m[d_str] = m.get(d_str, 0.0) + 1.0
+    elif row_dim == "material":
+        for r in db.execute(
+            select(ReportMaterialDaily).where(
+                ReportMaterialDaily.account_id.in_(acct_ids),
+                ReportMaterialDaily.stat_date >= start_dt,
+                ReportMaterialDaily.stat_date <= end_dt,
+            )
+        ).scalars().all():
+            ok, ol = _obj_key_label(r.account_id, r.material_id)
+            labels[ok] = ol
+            d_str = as_date_str(r.stat_date) or ""
+            if d_str:
+                m = by_obj_date.setdefault(ok, {})
+                m[d_str] = m.get(d_str, 0.0) + float(getattr(r, metric, 0.0) or 0.0)
+    else:
+        for r in db.execute(
+            select(ReportAccountDaily).where(
+                ReportAccountDaily.account_id.in_(acct_ids),
+                ReportAccountDaily.stat_date >= start_dt,
+                ReportAccountDaily.stat_date <= end_dt,
+            )
+        ).scalars().all():
+            ok, ol = _obj_key_label(r.account_id)
+            labels[ok] = ol
+            d_str = as_date_str(r.stat_date) or ""
+            if d_str:
+                m = by_obj_date.setdefault(ok, {})
+                m[d_str] = m.get(d_str, 0.0) + float(getattr(r, metric, 0.0) or 0.0)
+
+    if requested_keys:
+        selected = [k for k in requested_keys if k in by_obj_date][:4]
+        if not selected:
+            selected = requested_keys[:4]
+    else:
+        selected = sorted(by_obj_date.keys(), key=lambda k: sum(by_obj_date[k].values()), reverse=True)[:4]
+
+    series = []
+    for k in selected:
+        dmap = by_obj_date.get(k, {})
+        points = [{"date": d, "value": round(dmap.get(d, 0.0), 2)} for d in date_list]
+        series.append(
+            {
+                "key": k,
+                "label": labels.get(k, k),
+                "total": round(sum(p["value"] for p in points), 2),
+                "points": points,
+            }
+        )
+    return {
+        "row_dim": row_dim,
+        "metric": metric,
+        "dates": date_list,
+        "max_objects": 4,
+        "series": series,
     }

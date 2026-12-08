@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import copy
 import csv
 import io
 import math
+import threading
+import time
 from datetime import date, timedelta
 from typing import Any
 
@@ -177,7 +180,7 @@ def get_effect_meta(db: Session, owner_uid: int, user_perm_accounts: list[int] |
     }
 
 
-def query_effect_summary(
+def _compute_effect_summary(
     db: Session,
     owner_uid: int,
     *,
@@ -690,3 +693,404 @@ def export_effect_csv(result: dict[str, Any]) -> bytes:
             ]
         )
     return ("\ufeff" + buf.getvalue()).encode("utf-8")
+
+
+EFFECT_CACHE_TTL_SECONDS = 45.0
+_EFFECT_CACHE_LOCK = threading.Lock()
+_EFFECT_CACHE: dict[tuple[Any, ...], tuple[float, dict[str, Any]]] = {}
+
+
+def invalidate_effect_cache() -> None:
+    with _EFFECT_CACHE_LOCK:
+        _EFFECT_CACHE.clear()
+
+
+def query_effect_summary(
+    db: Session,
+    owner_uid: int,
+    *,
+    perm_scope: list[int] | None,
+    start_date: date | None = None,
+    end_date: date | None = None,
+    days: int = 7,
+    truncate_to_cost_latest: bool = True,
+    accounts: list[int] | None = None,
+    project_id: int | None = None,
+    dims: list[str] | None = None,
+    zero_order: str = "all",
+    q: str = "",
+    sort_by: str = "cost",
+    sort_dir: str = "desc",
+    page: int = 1,
+    page_size: int = 20,
+) -> dict[str, Any]:
+    cache_key = (
+        "summary",
+        owner_uid,
+        tuple(sorted(perm_scope)) if perm_scope is not None else None,
+        start_date.isoformat() if start_date else None,
+        end_date.isoformat() if end_date else None,
+        days,
+        bool(truncate_to_cost_latest),
+        tuple(sorted(accounts)) if accounts is not None else None,
+        project_id,
+        tuple(dims) if dims else ("material",),
+        zero_order,
+        q,
+        sort_by,
+        sort_dir,
+        page,
+        page_size,
+    )
+    now_mono = time.monotonic()
+    with _EFFECT_CACHE_LOCK:
+        hit = _EFFECT_CACHE.get(cache_key)
+        if hit and (now_mono - hit[0]) < EFFECT_CACHE_TTL_SECONDS:
+            return copy.deepcopy(hit[1])
+
+    result = _compute_effect_summary(
+        db,
+        owner_uid,
+        perm_scope=perm_scope,
+        start_date=start_date,
+        end_date=end_date,
+        days=days,
+        truncate_to_cost_latest=truncate_to_cost_latest,
+        accounts=accounts,
+        project_id=project_id,
+        dims=dims,
+        zero_order=zero_order,
+        q=q,
+        sort_by=sort_by,
+        sort_dir=sort_dir,
+        page=page,
+        page_size=page_size,
+    )
+    with _EFFECT_CACHE_LOCK:
+        _EFFECT_CACHE[cache_key] = (time.monotonic(), copy.deepcopy(result))
+    return result
+
+
+def query_weekly_trend(
+    db: Session,
+    owner_uid: int,
+    *,
+    perm_scope: list[int] | None,
+    accounts: list[int] | None = None,
+    project_id: int | None = None,
+    weeks: int = 8,
+) -> dict[str, Any]:
+    cache_key = (
+        "weekly",
+        owner_uid,
+        tuple(sorted(perm_scope)) if perm_scope is not None else None,
+        tuple(sorted(accounts)) if accounts is not None else None,
+        project_id,
+        weeks,
+    )
+    now_mono = time.monotonic()
+    with _EFFECT_CACHE_LOCK:
+        hit = _EFFECT_CACHE.get(cache_key)
+        if hit and (now_mono - hit[0]) < EFFECT_CACHE_TTL_SECONDS:
+            return copy.deepcopy(hit[1])
+
+    _, scoped_acct_ids = _resolve_scoped_accounts(db, owner_uid, accounts, project_id, perm_scope)
+    cost_latest_raw = db.execute(
+        select(func.max(ReportAccountDaily.stat_date)).where(ReportAccountDaily.account_id.in_(scoped_acct_ids))
+    ).scalar()
+    end_dt = as_date_obj(cost_latest_raw) or date.today()
+    start_dt = end_dt - timedelta(days=weeks * 7 - 1)
+
+    buckets: dict[str, dict[str, Any]] = {}
+
+    def _get_week(dt_val: Any) -> dict[str, Any] | None:
+        d_obj = as_date_obj(dt_val)
+        if d_obj is None:
+            return None
+        iso = d_obj.isocalendar()
+        wk_key = f"{iso.year}-W{iso.week:02d}"
+        if wk_key not in buckets:
+            wk_start = date.fromisocalendar(iso.year, iso.week, 1)
+            wk_end = wk_start + timedelta(days=6)
+            buckets[wk_key] = {
+                "week": wk_key,
+                "start": wk_start.isoformat(),
+                "end": wk_end.isoformat(),
+                "cost": 0.0,
+                "valid_leads": 0,
+                "first_amount": 0.0,
+                "all_amount": 0.0,
+            }
+        return buckets[wk_key]
+
+    for rep in db.execute(
+        select(ReportAccountDaily).where(
+            ReportAccountDaily.account_id.in_(scoped_acct_ids),
+            ReportAccountDaily.stat_date >= start_dt,
+            ReportAccountDaily.stat_date <= end_dt,
+        )
+    ).scalars().all():
+        b = _get_week(rep.stat_date)
+        if b is not None:
+            b["cost"] += float(rep.cost or 0.0)
+
+    for ld in db.execute(
+        select(UnifiedLead).where(
+            UnifiedLead.owner_user_id == owner_uid,
+            UnifiedLead.account_id.in_(scoped_acct_ids),
+            UnifiedLead.lead_date >= start_dt,
+            UnifiedLead.lead_date <= end_dt,
+            UnifiedLead.is_valid_lead.is_(True),
+        )
+    ).scalars().all():
+        b = _get_week(ld.lead_date)
+        if b is not None:
+            b["valid_leads"] += 1
+
+    paid_mats = {
+        str(r[0])
+        for r in db.execute(
+            select(ReportMaterialDaily.material_id)
+            .where(ReportMaterialDaily.account_id.in_(scoped_acct_ids), ReportMaterialDaily.cost > 0)
+            .distinct()
+        ).all()
+    }
+    for ord_row in db.execute(
+        select(CrmOrder).where(
+            CrmOrder.owner_user_id == owner_uid,
+            CrmOrder.buy_date >= start_dt,
+            CrmOrder.buy_date <= end_dt,
+            CrmOrder.amount_yuan > 0,
+        )
+    ).scalars().all():
+        is_paid = ord_row.attribution_type == "paid" or (bool(ord_row.material_id) and ord_row.material_id in paid_mats)
+        if not is_paid:
+            continue
+        if ord_row.account_id is not None and ord_row.account_id not in scoped_acct_ids:
+            continue
+        b = _get_week(ord_row.buy_date)
+        if b is not None:
+            b["all_amount"] += float(ord_row.amount_yuan or 0.0)
+            if ord_row.is_first_order:
+                b["first_amount"] += float(ord_row.amount_yuan or 0.0)
+
+    items = []
+    for wk_key in sorted(buckets.keys())[-weeks:]:
+        b = buckets[wk_key]
+        c = round(b["cost"], 2)
+        fa = round(b["first_amount"], 2)
+        aa = round(b["all_amount"], 2)
+        items.append(
+            {
+                "week": wk_key,
+                "start": b["start"],
+                "end": b["end"],
+                "cost": c,
+                "valid_leads": b["valid_leads"],
+                "first_amount": fa,
+                "all_amount": aa,
+                "roi_first": round(fa / c, 4) if c > 0 else None,
+                "roi_all": round(aa / c, 4) if c > 0 else None,
+            }
+        )
+    payload = {"weeks": weeks, "items": items}
+    with _EFFECT_CACHE_LOCK:
+        _EFFECT_CACHE[cache_key] = (time.monotonic(), copy.deepcopy(payload))
+    return payload
+
+
+def query_effect_detail(
+    db: Session,
+    owner_uid: int,
+    *,
+    perm_scope: list[int] | None,
+    row_key: str,
+    dims: list[str],
+    start_date: date | None = None,
+    end_date: date | None = None,
+    days: int = 7,
+    accounts: list[int] | None = None,
+    project_id: int | None = None,
+) -> dict[str, Any]:
+    scoped_accts, scoped_acct_ids = _resolve_scoped_accounts(db, owner_uid, accounts, project_id, perm_scope)
+    acct_map = {a.id: a for a in scoped_accts}
+    cost_latest_raw = db.execute(
+        select(func.max(ReportAccountDaily.stat_date)).where(ReportAccountDaily.account_id.in_(scoped_acct_ids))
+    ).scalar()
+    win_end = end_date or as_date_obj(cost_latest_raw) or date.today()
+    win_start = start_date or (win_end - timedelta(days=max(1, days) - 1))
+
+    parts = [p.strip() for p in row_key.split("|")]
+    dim_filters = dict(zip(dims, parts))
+    filter_aid: int | None = None
+    filter_mid: str | None = None
+    filter_proj: int | None = None
+    filter_engine: str | None = None
+
+    if "account" in dim_filters and dim_filters["account"].lstrip("-").isdigit():
+        filter_aid = int(dim_filters["account"])
+    if "project" in dim_filters and dim_filters["project"].lstrip("-").isdigit():
+        filter_proj = int(dim_filters["project"])
+    if "engine" in dim_filters:
+        filter_engine = dim_filters["engine"]
+    if "material" in dim_filters:
+        filter_mid = dim_filters["material"]
+    elif len(parts) == 1 and row_key.startswith("MAT_"):
+        filter_mid = row_key
+
+    target_accts = [
+        a.id
+        for a in scoped_accts
+        if (filter_aid is None or a.id == filter_aid)
+        and (filter_proj is None or (a.project_id or 0) == filter_proj)
+        and (filter_engine is None or a.engine_type == filter_engine)
+    ] or ([-1] if (filter_aid is not None or filter_proj is not None or filter_engine is not None) else scoped_acct_ids)
+
+    daily_map: dict[str, dict[str, Any]] = {}
+    if filter_mid:
+        for r in db.execute(
+            select(ReportMaterialDaily).where(
+                ReportMaterialDaily.account_id.in_(target_accts),
+                ReportMaterialDaily.material_id == filter_mid,
+                ReportMaterialDaily.stat_date >= win_start,
+                ReportMaterialDaily.stat_date <= win_end,
+            )
+        ).scalars().all():
+            d_str = as_date_str(r.stat_date) or ""
+            if not d_str:
+                continue
+            item = daily_map.setdefault(
+                d_str,
+                {"date": d_str, "cost": 0.0, "impressions": 0, "clicks": 0, "valid_leads": 0, "first_amount": 0.0, "all_amount": 0.0},
+            )
+            item["cost"] += float(r.cost or 0.0)
+            item["impressions"] += int(r.impressions or 0)
+            item["clicks"] += int(r.clicks or 0)
+    else:
+        for r in db.execute(
+            select(ReportAccountDaily).where(
+                ReportAccountDaily.account_id.in_(target_accts),
+                ReportAccountDaily.stat_date >= win_start,
+                ReportAccountDaily.stat_date <= win_end,
+            )
+        ).scalars().all():
+            d_str = as_date_str(r.stat_date) or ""
+            if not d_str:
+                continue
+            item = daily_map.setdefault(
+                d_str,
+                {"date": d_str, "cost": 0.0, "impressions": 0, "clicks": 0, "valid_leads": 0, "first_amount": 0.0, "all_amount": 0.0},
+            )
+            item["cost"] += float(r.cost or 0.0)
+            item["impressions"] += int(r.impressions or 0)
+            item["clicks"] += int(r.clicks or 0)
+
+    lead_stmt = select(UnifiedLead).where(
+        UnifiedLead.owner_user_id == owner_uid,
+        UnifiedLead.account_id.in_(target_accts),
+        UnifiedLead.lead_date >= win_start,
+        UnifiedLead.lead_date <= win_end,
+    )
+    if filter_mid:
+        lead_stmt = lead_stmt.where(UnifiedLead.material_id == filter_mid)
+    leads = db.execute(lead_stmt.order_by(UnifiedLead.lead_date.desc(), UnifiedLead.id.desc())).scalars().all()
+    for ld in leads:
+        d_str = as_date_str(ld.lead_date) or ""
+        if d_str and ld.is_valid_lead:
+            item = daily_map.setdefault(
+                d_str,
+                {"date": d_str, "cost": 0.0, "impressions": 0, "clicks": 0, "valid_leads": 0, "first_amount": 0.0, "all_amount": 0.0},
+            )
+            item["valid_leads"] += 1
+
+    ord_stmt = select(CrmOrder).where(
+        CrmOrder.owner_user_id == owner_uid,
+        CrmOrder.buy_date >= win_start,
+        CrmOrder.buy_date <= win_end,
+        CrmOrder.amount_yuan > 0,
+    )
+    if filter_mid:
+        ord_stmt = ord_stmt.where(CrmOrder.material_id == filter_mid)
+    orders_raw = db.execute(ord_stmt.order_by(CrmOrder.buy_date.desc(), CrmOrder.id.desc())).scalars().all()
+    matched_orders: list[dict[str, Any]] = []
+    for o in orders_raw:
+        if o.account_id is not None and o.account_id not in target_accts:
+            continue
+        d_str = as_date_str(o.buy_date) or ""
+        if d_str:
+            item = daily_map.setdefault(
+                d_str,
+                {"date": d_str, "cost": 0.0, "impressions": 0, "clicks": 0, "valid_leads": 0, "first_amount": 0.0, "all_amount": 0.0},
+            )
+            item["all_amount"] += float(o.amount_yuan or 0.0)
+            if o.is_first_order:
+                item["first_amount"] += float(o.amount_yuan or 0.0)
+        conv_days = max(0, (o.buy_date - o.lead_date).days) if o.lead_date else None
+        matched_orders.append(
+            {
+                "external_order_id": o.external_order_id,
+                "customer_id": o.customer_id,
+                "account_name": (acct_map[o.account_id].internal_name or acct_map[o.account_id].advertiser_name)
+                if o.account_id in acct_map
+                else "-",
+                "lead_date": as_date_str(o.lead_date),
+                "buy_date": as_date_str(o.buy_date),
+                "amount_yuan": round(float(o.amount_yuan), 2),
+                "is_first_order": o.is_first_order,
+                "attribution_type": o.attribution_type,
+                "conv_days": conv_days,
+            }
+        )
+
+    material_meta = None
+    if filter_mid:
+        mat = db.execute(
+            select(CreativeMaterial).where(CreativeMaterial.owner_user_id == owner_uid, CreativeMaterial.material_id == filter_mid)
+        ).scalars().first()
+        if mat:
+            material_meta = {
+                "material_id": mat.material_id,
+                "material_md5": mat.material_md5,
+                "title": mat.title,
+                "director": mat.director,
+                "editor": mat.editor,
+                "actor": mat.actor,
+                "manual_tag": mat.manual_tag,
+                "cover_url": mat.cover_url,
+            }
+
+    daily_trend = []
+    for d_str in sorted(daily_map.keys()):
+        row = daily_map[d_str]
+        daily_trend.append(
+            {
+                "date": d_str,
+                "cost": round(row["cost"], 2),
+                "impressions": row["impressions"],
+                "clicks": row["clicks"],
+                "valid_leads": row["valid_leads"],
+                "first_amount": round(row["first_amount"], 2),
+                "all_amount": round(row["all_amount"], 2),
+            }
+        )
+
+    return {
+        "row_key": row_key,
+        "dims": dims,
+        "window": {"start": win_start.isoformat(), "end": win_end.isoformat()},
+        "material": material_meta,
+        "daily_trend": daily_trend,
+        "recent_orders": matched_orders[:30],
+        "recent_leads": [
+            {
+                "external_lead_id": l.external_lead_id,
+                "channel_source": l.channel_source,
+                "contact_masked": l.contact_masked,
+                "cs_agent_name": l.cs_agent_name,
+                "lead_date": as_date_str(l.lead_date),
+                "is_valid_lead": l.is_valid_lead,
+                "is_wecom_added": l.is_wecom_added,
+            }
+            for l in leads[:30]
+        ],
+    }

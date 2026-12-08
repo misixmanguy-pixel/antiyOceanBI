@@ -18,8 +18,10 @@ from app.features.accounts.router import accounts_router, projects_router
 from app.features.apps.router import router as apps_router
 from app.features.auth.router import router as auth_router
 from app.features.automation.router import router as automation_router
+from app.features.crm.router import router as crm_router
 from app.features.effect.router import router as effect_router
 from app.features.funnel.router import capi_router, funnel_router, leads_router, webhooks_router
+from app.features.history.router import router as history_router
 from app.features.materials.router import router as materials_router
 from app.features.sync.router import reports_router, sync_router, system_router
 from app.version import APP_VERSION
@@ -58,12 +60,14 @@ def create_app() -> FastAPI:
     app.include_router(sync_router)
     app.include_router(reports_router)
     app.include_router(effect_router)
+    app.include_router(crm_router)
     app.include_router(funnel_router)
     app.include_router(leads_router)
     app.include_router(capi_router)
     app.include_router(webhooks_router)
     app.include_router(materials_router)
     app.include_router(automation_router)
+    app.include_router(history_router)
 
     # 挂载前端构建产物（Handbook 02 §2 & 03 §3.2）
     static_dir = Path(__file__).resolve().parent / "static"

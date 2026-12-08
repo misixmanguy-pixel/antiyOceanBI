@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import math
+import re
+import zipfile
 from datetime import date, timedelta
 from typing import Any
 
@@ -15,6 +19,7 @@ from app.models.ads import CreativeMaterial
 from app.models.crm_leads import UnifiedLead
 from app.models.platform import AdAccount
 from app.models.reports import ReportMaterialDaily
+from app.utils.guards import escape_csv_cell
 
 # 单一定义点：爆款四板块 + 消费趋势六档（Handbook 08 §3 & §5）
 HOT_RULES_META: dict[str, Any] = {
@@ -314,3 +319,163 @@ def tag_material(db: Session, owner_uid: int, material_id: str, manual_tag: str)
     mat.manual_tag = manual_tag.strip()
     db.commit()
     return {"material_id": mat.material_id, "manual_tag": mat.manual_tag}
+
+
+TITLE_PATTERNS: list[dict[str, str]] = [
+    {"key": "question_pain", "name": "痛点提问/为什么", "regex": r"(为什么|怎么|难道|到底|差在哪)"},
+    {"key": "number_stat", "name": "数字实测/量化钩子", "regex": r"(\d+[%％]|\d+步|\d+天|\d+秒|\d+\s*(万|倍))"},
+    {"key": "pitfall_warn", "name": "避坑警示/反常识", "regex": r"(避坑|别再|千万别|白烧钱|坑)"},
+    {"key": "hands_on_demo", "name": "实战拆解/流程演示", "regex": r"(实战|拆解|实测|全流程|演示|实操|脚本)"},
+    {"key": "comparison", "name": "方案对比 (vs/前后)", "regex": r"(vs|对比|前后|区别|替代)"},
+    {"key": "tutorial_template", "name": "模板指南/直接抄", "regex": r"(模板|指南|必看|搭建|零门槛|复刻)"},
+    {"key": "legacy_reboot", "name": "老素材重启/回顾", "regex": r"(重启|回顾|老素材|依然|停投)"},
+    {"key": "conversion_benefit", "name": "结果承诺/降本提效", "regex": r"(翻倍|稳住|起量|护城河|降|高完播|高客单|破万)"},
+]
+
+
+def analyze_title_patterns(
+    db: Session,
+    owner_uid: int,
+    *,
+    perm_scope: list[int] | None,
+    days: int = 30,
+) -> dict[str, Any]:
+    """Regex-mine 8 short-video title hooks and classify 被低估 / 有效主力 / 慎用."""
+    board_res = query_materials_board(db, owner_uid, perm_scope=perm_scope, board="all", days=days, page=1, page_size=500)
+    items = board_res.get("items", [])
+    total_cost = sum(float(r.get("win_cost") or 0.0) for r in items)
+    total_leads = sum(int(r.get("valid_leads") or 0) for r in items)
+    baseline_lead_cost = (total_cost / total_leads) if total_leads > 0 else None
+    play3s_vals = [float(r["play_3s_rate"]) for r in items if r.get("play_3s_rate") is not None]
+    baseline_play3s = (sum(play3s_vals) / len(play3s_vals)) if play3s_vals else 0.0
+
+    patterns_out: list[dict[str, Any]] = []
+    for pdef in TITLE_PATTERNS:
+        rx = re.compile(pdef["regex"], re.IGNORECASE)
+        matched = [r for r in items if rx.search(str(r.get("title") or ""))]
+        m_cost = sum(float(r.get("win_cost") or 0.0) for r in matched)
+        m_leads = sum(int(r.get("valid_leads") or 0) for r in matched)
+        m_lead_cost = round(m_cost / m_leads, 2) if m_leads > 0 else None
+        m_p3 = [float(r["play_3s_rate"]) for r in matched if r.get("play_3s_rate") is not None]
+        avg_play3s = round(sum(m_p3) / len(m_p3), 4) if m_p3 else None
+        spend_share = round((m_cost / total_cost), 4) if total_cost > 0 else 0.0
+
+        if not matched:
+            status = "慎用"
+            advice = "当前周期未命中样本，暂不建议盲目套用"
+        elif m_lead_cost is not None and baseline_lead_cost and m_lead_cost <= baseline_lead_cost * 0.95 and spend_share < 0.25:
+            status = "被低估"
+            advice = "留资成本低于全盘均值且预算占比偏低，建议放大测试"
+        elif (m_lead_cost is not None and baseline_lead_cost and m_lead_cost > baseline_lead_cost * 1.12) or (
+            avg_play3s is not None and baseline_play3s > 0 and avg_play3s < baseline_play3s * 0.88
+        ):
+            status = "慎用"
+            advice = "留资成本偏高或前3秒完播低于大盘，建议先换开头钩子"
+        else:
+            status = "有效主力"
+            advice = "主力稳定放量结构，可保持日产变体节奏"
+
+        patterns_out.append(
+            {
+                "key": pdef["key"],
+                "name": pdef["name"],
+                "regex": pdef["regex"],
+                "material_count": len(matched),
+                "total_cost": round(m_cost, 2),
+                "spend_share": spend_share,
+                "valid_leads": m_leads,
+                "valid_lead_cost": m_lead_cost,
+                "avg_play_3s_rate": avg_play3s,
+                "status": status,
+                "advice": advice,
+                "sample_titles": [r["title"] for r in matched[:3]],
+            }
+        )
+
+    return {
+        "window": board_res.get("window"),
+        "baseline": {
+            "total_materials": len(items),
+            "total_cost": round(total_cost, 2),
+            "total_valid_leads": total_leads,
+            "avg_valid_lead_cost": round(baseline_lead_cost, 2) if baseline_lead_cost else None,
+            "avg_play_3s_rate": round(baseline_play3s, 4),
+        },
+        "patterns": patterns_out,
+    }
+
+
+def build_export_zip(
+    db: Session,
+    owner_uid: int,
+    *,
+    perm_scope: list[int] | None,
+    board: str = "all",
+    days: int = 7,
+) -> bytes:
+    """Package BOM CSV + markdown hook pattern brief into a downloadable ZIP bundle."""
+    board_res = query_materials_board(db, owner_uid, perm_scope=perm_scope, board=board, days=days, page=1, page_size=500)
+    pattern_res = analyze_title_patterns(db, owner_uid, perm_scope=perm_scope, days=max(days, 14))
+
+    csv_buf = io.StringIO()
+    writer = csv.writer(csv_buf)
+    writer.writerow(
+        [
+            "素材ID",
+            "素材标题",
+            "编导",
+            "剪辑",
+            "所属榜单",
+            "趋势档位",
+            "近7日日均消耗(元)",
+            "窗口消耗(元)",
+            "CTR",
+            "3秒完播率",
+            "有效留资",
+            "留资成本(元)",
+            "潜力分",
+            "人工标签",
+        ]
+    )
+    for row in board_res.get("items", []):
+        writer.writerow(
+            [
+                escape_csv_cell(row.get("material_id")),
+                escape_csv_cell(row.get("title")),
+                escape_csv_cell(row.get("director")),
+                escape_csv_cell(row.get("editor")),
+                escape_csv_cell(",".join(row.get("boards", []))),
+                escape_csv_cell(row.get("trend_label")),
+                row.get("avg_7d_cost", 0.0),
+                row.get("win_cost", 0.0),
+                row.get("ctr") if row.get("ctr") is not None else "",
+                row.get("play_3s_rate") if row.get("play_3s_rate") is not None else "",
+                row.get("valid_leads", 0),
+                row.get("valid_lead_cost") if row.get("valid_lead_cost") is not None else "",
+                row.get("potential_score", 0.0),
+                escape_csv_cell(row.get("manual_tag")),
+            ]
+        )
+
+    md_lines = [
+        f"# 爆款素材与标题套路打包报告 ({board} / {days}d)",
+        "",
+        f"- 统计窗口: {board_res['window']['start']} ~ {board_res['window']['end']}",
+        f"- 素材总数: {board_res['pagination']['total']}",
+        "",
+        "## 8大标题钩子套路诊断",
+        "",
+        "| 套路 | 命中素材数 | 消耗占比 | 留资成本 | 评级 | 建议 |",
+        "|---|---:|---:|---:|---|---|",
+    ]
+    for p in pattern_res.get("patterns", []):
+        lc = f"¥{p['valid_lead_cost']}" if p.get("valid_lead_cost") is not None else "-"
+        md_lines.append(
+            f"| {p['name']} | {p['material_count']} | {round(p['spend_share'] * 100, 1)}% | {lc} | {p['status']} | {p['advice']} |"
+        )
+
+    zip_buf = io.BytesIO()
+    with zipfile.ZipFile(zip_buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("hot_materials.csv", ("\ufeff" + csv_buf.getvalue()).encode("utf-8"))
+        zf.writestr("title_patterns_summary.md", "\n".join(md_lines).encode("utf-8"))
+    return zip_buf.getvalue()

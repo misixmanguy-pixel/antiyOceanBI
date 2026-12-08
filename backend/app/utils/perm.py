@@ -8,10 +8,10 @@ from typing import Any
 # 页面权限唯一注册表：前端菜单与后端网关路由前缀共用此定义
 PAGES: dict[str, dict[str, Any]] = {
     "overview": {"label": "驾驶舱总览", "prefixes": ["/api/v1/reports", "/api/v1/realtime"]},
-    "effect": {"label": "投放效果 ROI", "prefixes": ["/api/v1/effect"]},
+    "effect": {"label": "投放效果 ROI", "prefixes": ["/api/v1/effect", "/api/v1/crm"]},
     "funnel": {"label": "客服留资与 CAPI", "prefixes": ["/api/v1/funnel", "/api/v1/leads", "/api/v1/capi"]},
     "materials": {"label": "爆款榜与潜力素材", "prefixes": ["/api/v1/materials"]},
-    "automation": {"label": "自动化盯盘中台", "prefixes": ["/api/v1/automation"]},
+    "automation": {"label": "自动化盯盘中台", "prefixes": ["/api/v1/automation", "/api/v1/history"]},
     "accounts": {"label": "账户与凭证管理", "prefixes": []},  # 公共 /accounts 靠账号范围收窄
     "sync": {"label": "同步与自检", "prefixes": ["/api/v1/sync"]},
 }

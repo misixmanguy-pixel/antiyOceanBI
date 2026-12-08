@@ -18,6 +18,7 @@ from app.models.ads import AdProject, AdPromotion, CreativeMaterial
 from app.models.auth import User
 from app.models.automation import AutomationRule
 from app.models.crm_leads import CapiEventLog, CrmOrder, CrmSyncState, UnifiedLead
+from app.models.operations import BatchBuildTask, OperationHistory
 from app.models.platform import AdAccount, AppCredential, OAuthToken, Project
 from app.models.reports import (
     ReportAccountDaily,
@@ -556,6 +557,59 @@ def seed_demo_data(db: Session, *, admin_email: str = "admin@antiy.local", admin
                 action_param_pct=15.0,
                 execution_mode="DRY_RUN",
                 cooldown_minutes=90,
+            ),
+        ]
+    )
+
+    # 10. Operation History & Batch Build sample tasks (v0.3.0)
+    db.add_all(
+        [
+            OperationHistory(
+                owner_user_id=owner_uid,
+                account_id=enabled_accts[0].id,
+                source_type="BATCH_BUILDER",
+                operator_name="演示管理员",
+                object_type="PROMOTION",
+                object_id="AD1700100199",
+                action="BATCH_CREATE",
+                detail_json='{"budget_yuan": 1500, "materials": ["MAT_1001", "MAT_1002"]}',
+                operated_at=now - timedelta(hours=30),
+            ),
+            OperationHistory(
+                owner_user_id=owner_uid,
+                account_id=enabled_accts[1].id if len(enabled_accts) > 1 else enabled_accts[0].id,
+                source_type="PLATFORM_MANUAL",
+                operator_name="张敏(投手)",
+                object_type="PROJECT",
+                object_id="P2900200101",
+                action="BUDGET_UP",
+                detail_json='{"before_budget": 3000, "after_budget": 3800, "reason": "千川乘方放量"}',
+                operated_at=now - timedelta(hours=12),
+            ),
+            OperationHistory(
+                owner_user_id=owner_uid,
+                account_id=enabled_accts[0].id,
+                source_type="AUTOMATION_ENGINE",
+                operator_name="自动化引擎",
+                object_type="PROMOTION",
+                object_id="AD1700100199",
+                action="DRY_RUN_SUGGEST",
+                detail_json='{"rule": "超成本无留资止损保护", "valid_lead_cost": 132.5}',
+                operated_at=now - timedelta(hours=4),
+            ),
+            BatchBuildTask(
+                owner_user_id=owner_uid,
+                name="爆款脚本跨户放量演练",
+                engine_type="AD_V3",
+                mode="DRY_RUN",
+                account_ids_json=f"[{enabled_accts[0].id}]",
+                material_ids_json='["MAT_1001", "MAT_1002"]',
+                config_json='{"daily_budget_yuan": 1200, "bid_yuan": 55}',
+                quota_check_json="[]",
+                planned_count=2,
+                created_count=0,
+                status="dry_run",
+                created_at=now - timedelta(hours=18),
             ),
         ]
     )

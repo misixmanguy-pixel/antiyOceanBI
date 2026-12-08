@@ -246,9 +246,15 @@ def run_sync_cycle(db: Session, owner_uid: int, trigger_source: str = "manual") 
     db.add(task)
     db.commit()
     try:
+        from app.features.effect.service import invalidate_effect_cache
+        from app.features.sync.engine import OceanSyncEngine
+
+        engine_res = OceanSyncEngine().sync_all_bound_accounts(db, owner_uid)
+        rows_written = int(engine_res.get("rows_written") or 0)
         freshness = compute_account_freshness(db, owner_uid)
+        invalidate_effect_cache()
         task.status = "success"
-        task.rows_written = 0
+        task.rows_written = rows_written
         task.duration_ms = int((time.monotonic() - t0) * 1000)
         task.finished_at = _utcnow()
         db.commit()
@@ -256,6 +262,8 @@ def run_sync_cycle(db: Session, owner_uid: int, trigger_source: str = "manual") 
             "skipped": False,
             "task_id": task.id,
             "status": task.status,
+            "rows_written": rows_written,
+            "accounts": engine_res.get("accounts", []),
             "freshness": freshness,
         }
     except Exception as exc:

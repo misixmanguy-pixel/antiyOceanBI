@@ -270,6 +270,24 @@ def main() -> int:
                     ok, detail = False, str(exc)
                 record("automation_safety", ok, detail)
 
+                # Sync engine, Feiyu AES decrypt, cursor pagination, and CRM import/reconcile
+                from ops.checks.sync_and_crm_test import run_sync_and_crm_checks
+
+                try:
+                    ok, detail = run_sync_and_crm_checks(base_url, headers, db_url=f"sqlite:///{tmp_db}")
+                except Exception as exc:
+                    ok, detail = False, str(exc)
+                record("sync_and_crm", ok, detail)
+
+                # v0.3.0 features (pivot, timeline, weekly trend, detail, patterns, zip, batch, history)
+                from ops.checks.v030_features_test import run_v030_checks
+
+                try:
+                    ok, detail = run_v030_checks(base_url, headers)
+                except Exception as exc:
+                    ok, detail = False, str(exc)
+                record("v030_features", ok, detail)
+
                 # Playwright 1366x768 UI smoke
                 from ops.checks.ui_smoke import run_ui_smoke
 

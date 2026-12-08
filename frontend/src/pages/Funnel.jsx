@@ -1,13 +1,23 @@
 import React, { useState } from "react";
-import { SendOutlined } from "@ant-design/icons";
+import { CloudUploadOutlined, SendOutlined, ThunderboltOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Card, Col, Input, Row, Segmented, Space, Table, Tabs, Tag, Typography, message } from "antd";
-import { funnelApi } from "../api/modules";
+import { Button, Card, Col, Input, Modal, Row, Segmented, Select, Space, Table, Tabs, Tag, Typography, message } from "antd";
+import { crmApi, funnelApi } from "../api/modules";
+
+const SAMPLE_CSV = `external_order_id,customer_id,amount_yuan,buy_date,lead_date,material_id,contact
+ORD_DEMO_1,CUST_DEMO_1,1980,${new Date().toISOString().slice(0, 10)},${new Date().toISOString().slice(0, 10)},MAT_1001,13800138000`;
 
 export default function Funnel() {
   const [days, setDays] = useState(14);
   const [leadQ, setLeadQ] = useState("");
   const [leadPage, setLeadPage] = useState(1);
+  const [webhookModal, setWebhookModal] = useState(false);
+  const [webhookChannel, setWebhookChannel] = useState("douyin_im");
+  const [webhookContact, setWebhookContact] = useState("13912345678");
+  const [webhookMaterial, setWebhookMaterial] = useState("MAT_1001");
+  const [webhookAgent, setWebhookAgent] = useState("值班顾问A");
+  const [csvModal, setCsvModal] = useState(false);
+  const [csvText, setCsvText] = useState(SAMPLE_CSV);
   const qc = useQueryClient();
 
   const { data: funnel } = useQuery({
@@ -30,6 +40,11 @@ export default function Funnel() {
     queryFn: () => funnelApi.listCapiLogs({ page: 1, page_size: 15 }),
   });
 
+  const { data: reconcileData } = useQuery({
+    queryKey: ["crm-reconcile"],
+    queryFn: crmApi.reconcile,
+  });
+
   const dispatchMut = useMutation({
     mutationFn: (leadId) =>
       funnelApi.dispatchCapi({ lead_id: leadId, event_type: "consult_clue", target_channel: "EVENT_MANAGER", mode: "DRY_RUN" }),
@@ -40,15 +55,63 @@ export default function Funnel() {
     onError: (e) => message.error(e.message),
   });
 
+  const webhookMut = useMutation({
+    mutationFn: () => {
+      const payload = {
+        external_lead_id: `TEST_${Date.now()}`,
+        clue_id: `CLUE_${Date.now()}`,
+        click_id: `CLK_${Date.now()}`,
+        advertiser_id: "17001001",
+        material_id: webhookMaterial,
+        contact: webhookContact,
+        cs_agent_id: "cs_test_01",
+        cs_agent_name: webhookAgent,
+        first_response_sec: 18,
+        is_valid_lead: true,
+        is_wecom_added: webhookChannel === "wecom",
+      };
+      if (webhookChannel === "wecom") return funnelApi.ingestWecom(payload);
+      if (webhookChannel === "cs_saas") return funnelApi.ingestCsSaas(payload);
+      return funnelApi.ingestDouyinIm(payload);
+    },
+    onSuccess: () => {
+      message.success("Webhook 线索已写入统一归因池");
+      setWebhookModal(false);
+      qc.invalidateQueries({ queryKey: ["leads-list"] });
+      qc.invalidateQueries({ queryKey: ["funnel-summary"] });
+    },
+    onError: (e) => message.error(e.message),
+  });
+
+  const csvMut = useMutation({
+    mutationFn: () => crmApi.importOrdersCsv(csvText),
+    onSuccess: (res) => {
+      message.success(`成功导入 ${res.imported_rows ?? res.imported} 笔订单，触发首次ROI缓存刷新`);
+      setCsvModal(false);
+      qc.invalidateQueries({ queryKey: ["crm-reconcile"] });
+      qc.invalidateQueries({ queryKey: ["funnel-summary"] });
+      qc.invalidateQueries({ queryKey: ["effect-summary"] });
+    },
+    onError: (e) => message.error(e.message),
+  });
+
   return (
     <div style={{ height: "100%", display: "flex", flexDirection: "column", gap: 8, overflow: "hidden" }}>
       <Card size="small" className="page-fixed-bar" styles={{ body: { padding: "6px 12px" } }}>
-        <Space style={{ width: "100%", justifyContent: "space-between" }}>
+        <Space style={{ width: "100%", justifyContent: "space-between" }} wrap>
           <Space>
             <Typography.Text strong>7阶客服留资全漏斗（{funnel?.window?.start} ~ {funnel?.window?.end}）</Typography.Text>
             <Segmented value={days} onChange={setDays} options={[{ label: "7天", value: 7 }, { label: "14天", value: 14 }, { label: "30天", value: 30 }]} />
           </Space>
-          <Typography.Text type="secondary">总消耗 ¥{Number(funnel?.cost || 0).toLocaleString()}</Typography.Text>
+          <Space size={8}>
+            <Typography.Text type="secondary">总消耗 ¥{Number(funnel?.cost || 0).toLocaleString()}</Typography.Text>
+            <Button size="small" icon={<ThunderboltOutlined />} onClick={() => setWebhookModal(true)}>
+              模拟线索 Webhook
+            </Button>
+            <Button size="small" type="primary" icon={<CloudUploadOutlined />} onClick={() => setCsvModal(true)}>
+              导入 CRM 订单 CSV
+            </Button>
+          </Space>
         </Space>
       </Card>
 
@@ -145,6 +208,28 @@ export default function Funnel() {
               ),
             },
             {
+              key: "reconcile",
+              label: "月度成交对账",
+              children: (
+                <Table
+                  size="small"
+                  pagination={false}
+                  rowKey="month"
+                  dataSource={reconcileData?.items || []}
+                  columns={[
+                    { title: "月份", dataIndex: "month", width: 100 },
+                    { title: "成交总额", dataIndex: "total_amount", render: (v) => <b>¥{Number(v || 0).toLocaleString()}</b> },
+                    { title: "投放归因", dataIndex: "paid_amount", render: (v) => `¥${Number(v || 0).toLocaleString()}` },
+                    { title: "自然流量", dataIndex: "organic_amount", render: (v) => `¥${Number(v || 0).toLocaleString()}` },
+                    { title: "未归因", dataIndex: "unattributed_amount", render: (v) => `¥${Number(v || 0).toLocaleString()}` },
+                    { title: "首单金额", dataIndex: "first_amount", render: (v) => `¥${Number(v || 0).toLocaleString()}` },
+                    { title: "续费金额", dataIndex: "renewal_amount", render: (v) => `¥${Number(v || 0).toLocaleString()}` },
+                    { title: "总订单数", dataIndex: "order_count", width: 90 },
+                  ]}
+                />
+              ),
+            },
+            {
               key: "capi",
               label: "CAPI 回传队列日志",
               children: (
@@ -167,6 +252,28 @@ export default function Funnel() {
           ]}
         />
       </div>
+
+      <Modal title="模拟接收客服/企微线索 Webhook" open={webhookModal} onCancel={() => setWebhookModal(false)} onOk={() => webhookMut.mutate()} confirmLoading={webhookMut.isPending}>
+        <Space direction="vertical" style={{ width: "100%" }}>
+          <Select
+            style={{ width: "100%" }}
+            value={webhookChannel}
+            onChange={setWebhookChannel}
+            options={[
+              { label: "抖音私信线索 (douyin-im)", value: "douyin_im" },
+              { label: "三方客服系统 (cs-saas)", value: "cs_saas" },
+              { label: "企微获客回调 (wecom-acquisition)", value: "wecom" },
+            ]}
+          />
+          <Input addonBefore="归因素材" value={webhookMaterial} onChange={(e) => setWebhookMaterial(e.target.value)} />
+          <Input addonBefore="脱敏前号码" value={webhookContact} onChange={(e) => setWebhookContact(e.target.value)} />
+          <Input addonBefore="接待顾问" value={webhookAgent} onChange={(e) => setWebhookAgent(e.target.value)} />
+        </Space>
+      </Modal>
+
+      <Modal title="批量导入 CRM 订单 CSV（自动重算首单/续费并失效ROI缓存）" open={csvModal} onCancel={() => setCsvModal(false)} onOk={() => csvMut.mutate()} confirmLoading={csvMut.isPending} width={660}>
+        <Input.TextArea rows={7} value={csvText} onChange={(e) => setCsvText(e.target.value)} style={{ fontFamily: "monospace", fontSize: 12 }} />
+      </Modal>
     </div>
   );
 }

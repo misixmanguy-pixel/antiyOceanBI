@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -14,6 +15,7 @@ from app.features.automation import service
 from app.models.auth import User
 from app.models.automation import AutomationActionLog, AutomationRule
 from app.utils.guards import member_up
+from app.utils.perm import clamp_accounts
 from app.utils.scope import data_uid
 from app.utils.security import get_current_user
 
@@ -214,3 +216,57 @@ def approve_log(log_id: int, user: User = Depends(member_up), db: Session = Depe
 @router.post("/logs/{log_id}/reject")
 def reject_log(log_id: int, user: User = Depends(member_up), db: Session = Depends(get_db)):
     return service.decide_action_log(db, data_uid(user), user.id, log_id, approve=False)
+
+
+class BatchBuildRequest(BaseModel):
+    name: str = Field(default="跨户批量基建", min_length=1, max_length=120)
+    engine_type: str = Field(default="AD_V3", pattern="^(AD_V3|QIANCHUAN)$")
+    mode: Literal["DRY_RUN", "EXECUTE"] = "DRY_RUN"
+    account_ids: list[int] = Field(default_factory=list)
+    material_ids: list[str] = Field(default_factory=list)
+    daily_budget_yuan: float = Field(default=1000.0, ge=100.0, le=500000.0)
+    bid_yuan: float = Field(default=55.0, ge=1.0, le=10000.0)
+    target_roi: float | None = Field(default=None, ge=0.1, le=50.0)
+
+
+@router.post("/batch/preview")
+def batch_preview(req: BatchBuildRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return service.preview_batch_build(
+        db,
+        data_uid(user),
+        perm_scope=clamp_accounts(user),
+        name=req.name,
+        engine_type=req.engine_type,
+        account_ids=req.account_ids,
+        material_ids=req.material_ids,
+        daily_budget_yuan=req.daily_budget_yuan,
+        bid_yuan=req.bid_yuan,
+        target_roi=req.target_roi,
+    )
+
+
+@router.post("/batch/execute")
+def batch_execute(req: BatchBuildRequest, user: User = Depends(member_up), db: Session = Depends(get_db)):
+    return service.execute_batch_build(
+        db,
+        data_uid(user),
+        actor_name=user.display_name or user.email,
+        perm_scope=clamp_accounts(user),
+        name=req.name,
+        engine_type=req.engine_type,
+        mode=req.mode,
+        account_ids=req.account_ids,
+        material_ids=req.material_ids,
+        daily_budget_yuan=req.daily_budget_yuan,
+        bid_yuan=req.bid_yuan,
+        target_roi=req.target_roi,
+    )
+
+
+@router.get("/batch/tasks")
+def batch_tasks(
+    limit: int = Query(default=30, ge=1, le=100),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return service.list_batch_tasks(db, data_uid(user), limit=limit)

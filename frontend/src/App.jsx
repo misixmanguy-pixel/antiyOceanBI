@@ -10,6 +10,7 @@ import Funnel from "./pages/Funnel";
 import Login from "./pages/Login";
 import Materials from "./pages/Materials";
 import Overview from "./pages/Overview";
+import PivotBI from "./pages/PivotBI";
 import Users from "./pages/Users";
 import { AuthProvider, useAuth } from "./store/AuthContext";
 
@@ -36,6 +37,7 @@ export default function App() {
           <Route path="/change-password" element={<ChangePassword />} />
           <Route element={<ProtectedRoutes />}>
             <Route path="/" element={<Overview />} />
+            <Route path="/bi" element={<PivotBI />} />
             <Route path="/effect" element={<Effect />} />
             <Route path="/funnel" element={<Funnel />} />
             <Route path="/materials" element={<Materials />} />
