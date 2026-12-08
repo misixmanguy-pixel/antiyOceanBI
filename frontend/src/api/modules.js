@@ -1,4 +1,5 @@
-import client, { getStoredAccessToken } from "./client";
+import client, { getApiBaseUrl, getStoredAccessToken, isStaticDemoActive } from "./client";
+import { buildStaticCsvBlob, buildStaticMaterialsPackBlob } from "./staticDemoAdapter";
 
 export const authApi = {
   login: (data) => client.post("/v1/auth/login", data),
@@ -35,6 +36,9 @@ export const effectApi = {
   weeklyTrend: (params) => client.get("/v1/effect/weekly-trend", { params }),
   detail: (rowKey, params) => client.get(`/v1/effect/detail/${encodeURIComponent(rowKey)}`, { params }),
   exportCsv: async (params) => {
+    if (isStaticDemoActive()) {
+      return buildStaticCsvBlob(params);
+    }
     const sp = new URLSearchParams();
     Object.entries(params || {}).forEach(([k, v]) => {
       if (v === undefined || v === null || v === "") return;
@@ -42,7 +46,7 @@ export const effectApi = {
       else sp.append(k, String(v));
     });
     const token = getStoredAccessToken();
-    const res = await fetch(`/api/v1/effect/export?${sp.toString()}`, {
+    const res = await fetch(`${getApiBaseUrl()}/v1/effect/export?${sp.toString()}`, {
       credentials: "include",
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
@@ -74,13 +78,16 @@ export const materialsApi = {
   patterns: (params) => client.get("/v1/materials/patterns", { params }),
   tag: (id, manual_tag) => client.post(`/v1/materials/${encodeURIComponent(id)}/tag`, { manual_tag }),
   exportPack: async (params) => {
+    if (isStaticDemoActive()) {
+      return buildStaticMaterialsPackBlob(params);
+    }
     const sp = new URLSearchParams();
     Object.entries(params || {}).forEach(([k, v]) => {
       if (v === undefined || v === null || v === "") return;
       sp.append(k, String(v));
     });
     const token = getStoredAccessToken();
-    const res = await fetch(`/api/v1/materials/export-pack?${sp.toString()}`, {
+    const res = await fetch(`${getApiBaseUrl()}/v1/materials/export-pack?${sp.toString()}`, {
       credentials: "include",
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });

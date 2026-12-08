@@ -1,7 +1,8 @@
 import React, { useState } from "react";
-import { LockOutlined, MailOutlined } from "@ant-design/icons";
-import { Alert, Button, Card, Form, Input, Typography } from "antd";
+import { LockOutlined, MailOutlined, RocketOutlined } from "@ant-design/icons";
+import { Alert, Button, Card, Divider, Form, Input, Typography } from "antd";
 import { useNavigate } from "react-router-dom";
+import { isStaticDemoActive } from "../api/client";
 import { useAuth } from "../store/AuthContext";
 
 export default function Login() {
@@ -48,6 +49,21 @@ export default function Login() {
             登录
           </Button>
         </Form>
+        {isStaticDemoActive() && (
+          <>
+            <Divider plain style={{ fontSize: 12, color: "#888" }}>
+              GitHub Pages 公开体验沙盒
+            </Divider>
+            <Button
+              block
+              icon={<RocketOutlined />}
+              loading={submitting}
+              onClick={() => onFinish({ email: "admin@antiy.local", password: "AdminPass123" })}
+            >
+              一键进入在线沙盒演示
+            </Button>
+          </>
+        )}
       </Card>
     </div>
   );

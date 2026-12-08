@@ -1,7 +1,9 @@
 import React from "react";
 import { Spin } from "antd";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import AppLayout from "./components/Layout";
+
+const Router = import.meta.env.VITE_GITHUB_PAGES === "true" ? HashRouter : BrowserRouter;
 import AppsAccounts from "./pages/AppsAccounts";
 import Automation from "./pages/Automation";
 import ChangePassword from "./pages/ChangePassword";
@@ -31,7 +33,7 @@ function ProtectedRoutes() {
 export default function App() {
   return (
     <AuthProvider>
-      <BrowserRouter>
+      <Router>
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/change-password" element={<ChangePassword />} />
@@ -47,7 +49,7 @@ export default function App() {
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
-      </BrowserRouter>
+      </Router>
     </AuthProvider>
   );
 }

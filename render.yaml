@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: antiy-ocean-bi
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: BI_ROLE
+        value: standalone
+      - key: APP_ENV
+        value: production
+      - key: DATABASE_URL
+        value: sqlite:///./data/antiy_ocean.db
+      - key: SECRET_KEY
+        generateValue: true
+      - key: AUTO_SEED_DEMO
+        value: "true"
+      - key: CORS_ORIGINS
+        value: https://kram1024.github.io

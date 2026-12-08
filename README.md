@@ -2,8 +2,8 @@
 
 > 对标 [xhs-juguang](https://github.com/kram1024/xhs-juguang) 工程实践与《火影小红书投放 BI Agent Handbook》体系打造的新一代抖音/巨量全链路商业智能（BI）、自动化投放调控与客服留资转化归因平台。
 >
-> **当前阶段**：`Phase 1` — 全链路 BI 底座、双引擎客户端与探针、四口径 ROI、客服留资全漏斗、CAPI 回传与自动化盯盘安全规则引擎开发中（`v0.2.0`）。
-> **仓库属性**：**必须保持 Private**（参考 Handbook `09` §3.1）。
+> **当前阶段**：`v0.4.0` — 全链路 BI、自动化盯盘中台、本地单端口部署，以及 **GitHub Pages 在线应用发布 (`https://kram1024.github.io/antiyOceanBI/`)** 与 **Render / GHCR 容器一键云部署**就绪。
+> **仓库权限提醒**：若使用 GitHub 免费账号启用 GitHub Pages，需在仓库 Settings 中开启 Pages；若使用 Private 仓库且未开通 GitHub Pro Pages，推荐直接通过根部 `render.yaml` 部署全栈镜像或在本地/云主机运行 `docker compose up -d`。
 
 ---
 
