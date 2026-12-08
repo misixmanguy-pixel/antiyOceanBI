@@ -1,8 +1,8 @@
-# 巨量引擎 & 巨量千川全链路 BI 与自动化投放系统（juliang-bi）
+# 巨量引擎 & 巨量千川全链路 BI 与自动化投放系统（antiyOceanBI）
 
 > 对标 [xhs-juguang](https://github.com/kram1024/xhs-juguang) 工程实践与《火影小红书投放 BI Agent Handbook》体系打造的新一代抖音/巨量全链路商业智能（BI）、自动化投放调控与客服留资转化归因平台。
 >
-> **当前阶段**：`Phase 0` — 已完成 Day-0 仓库基线搭建、市场方案调研及全链路架构设计，**等待立项决策确认后启动 Phase 1 探针实测与工程开发**。
+> **当前阶段**：`Phase 1` — 全链路 BI 底座、双引擎客户端与探针、四口径 ROI、客服留资全漏斗、CAPI 回传与自动化盯盘安全规则引擎开发中（`v0.2.0`）。
 > **仓库属性**：**必须保持 Private**（参考 Handbook `09` §3.1）。
 
 ---
@@ -21,23 +21,22 @@
 ## 2. 目录结构
 
 ```text
-juliang-bi/
+antiyOceanBI/
 ├── .agent/
 │   └── memory/                   # Agent 长期记忆与每日只追加日报（入库跨机协作）
 │       ├── MEMORY.md             # 核心铁律速查（精简版，指向具体文档）
-│       └── 2026-12-08.md         # 立项调研与待确认事项日报
+│       └── 2026-12-08.md         # 立项调研与开发日报
+├── backend/                      # FastAPI + SQLAlchemy 2.0 + Alembic + PostgreSQL/SQLite + Worker
+├── frontend/                     # React 18 + Vite 5 + Ant Design 5 + TanStack Query
+├── ops/                          # preflight.py 十三项/全链路验收闸门 + checks/ 专项回归脚本
 ├── docs/
-│   ├── research/                 # 本轮市场调研、架构设计与探针清单（Phase 0 产出）
-│   │   ├── 01-市场方案调研报告.md
-│   │   ├── 02-巨量千川BI与自动化投放全链路方案.md
-│   │   └── 03-接口探针清单与立项待确认事项.md
+│   ├── research/                 # 市场调研、架构设计与 28 项探针清单
 │   └── reference-xhs-handbook/   # 小红书 BI v1.9.26 15 份权威参考手册归档
+├── docker-compose.yml            # PostgreSQL 16 + Redis 7 + API + Worker 一键编排
 ├── scratch/                      # 临时探针、草稿与实验脚本（随仓管理，严禁存放密钥或真实客户 PII）
 ├── .gitattributes                # 全仓强制 LF（.bat/.cmd 除外）
 └── .gitignore                    # 严格排除 .env*、*.db、运行期日志与构建产物
 ```
-
-> 规划中的正式业务目录（待方案确认进入 Phase 1 后创建）：`backend/`（FastAPI + SQLAlchemy 2.0 + Alembic + PostgreSQL + Redis + 独立 Worker）、`frontend/`（React 18 + Vite 5 + Ant Design 5 + TanStack Query）、`ops/`（`preflight.py` 验收闸门与回归测试矩阵）。
 
 ---
 

@@ -1,4 +1,4 @@
-# juliang-bi · Agent 核心铁律速查
+# antiyOceanBI · Agent 核心铁律速查
 
 > 保持精简（防上下文截断）。细节与原因见 `docs/research/` 与 `docs/reference-xhs-handbook/`。
 

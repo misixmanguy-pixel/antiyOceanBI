@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>antiyOceanBI · 巨量全链路BI</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script>
+      // 入口页内联兜底（Handbook 12 §4.3）：若数秒后仍未挂载，提示用户检查静态资源或网关参数
+      setTimeout(function () {
+        var root = document.getElementById("root");
+        if (root && !root.innerHTML.trim()) {
+          root.innerHTML =
+            '<div style="padding:32px;font-family:sans-serif;color:#333">' +
+            "<h3>页面资源加载未完成</h3>" +
+            "<p>请确认网络连通并刷新重试；若通过网关访问，请确保链接参数完整。</p>" +
+            "</div>";
+        }
+      }, 6000);
+    </script>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

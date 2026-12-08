@@ -1,0 +1,89 @@
+/* 整页定高布局链（Handbook 03 §3.2）：禁止用 calc(100vh - ...) 猜边距 */
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: #f5f7fa;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+.app-shell {
+  height: 100vh;
+  overflow: hidden;
+}
+
+.app-sider {
+  height: 100%;
+  overflow-y: auto;
+}
+
+.app-main {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.app-header {
+  flex: 0 0 auto;
+  height: 48px !important;
+  line-height: 48px !important;
+  padding: 0 16px !important;
+  background: #fff !important;
+  border-bottom: 1px solid #eef0f4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.app-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px;
+}
+
+.app-content.full-bleed {
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.page-fixed-bar {
+  flex: 0 0 auto;
+}
+
+.page-scroll-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* 表格规范（Handbook 03 §3.3）：表头不折行、标题列限宽省略 */
+.ant-table-thead > tr > th {
+  white-space: nowrap !important;
+}
+
+.ellipsis-title-cell {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-block;
+  vertical-align: bottom;
+}
+
+/* 涨红跌绿国内习惯（Handbook 03 §4） */
+.metric-up {
+  color: #cf1322;
+  font-weight: 600;
+}
+
+.metric-down {
+  color: #389e0d;
+  font-weight: 600;
+}
