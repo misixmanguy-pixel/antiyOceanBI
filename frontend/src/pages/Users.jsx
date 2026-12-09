@@ -1,13 +1,15 @@
 import React, { useState } from "react";
 import { PlusOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Card, Drawer, Form, Input, Modal, Select, Space, Table, Tag, message } from "antd";
+import { Button, Card, Drawer, Form, Input, Modal, Select, Space, Switch, Table, Tag, message } from "antd";
 import { accountsApi, authApi } from "../api/modules";
 
 export default function Users() {
   const [createOpen, setCreateOpen] = useState(false);
   const [permUser, setPermUser] = useState(null);
   const [permForm] = Form.useForm();
+  const limitPages = Form.useWatch("limit_pages", permForm);
+  const limitAccounts = Form.useWatch("limit_accounts", permForm);
   const qc = useQueryClient();
 
   const { data: usersData } = useQuery({ queryKey: ["users"], queryFn: authApi.listUsers });
@@ -92,7 +94,9 @@ export default function Users() {
                       setPermUser(r);
                       permForm.setFieldsValue({
                         role: r.role,
+                        limit_pages: r.perm_pages !== null,
                         perm_pages: r.perm_pages || [],
+                        limit_accounts: r.perm_accounts !== null,
                         perm_accounts: r.perm_accounts || [],
                       });
                     }}
@@ -140,8 +144,8 @@ export default function Users() {
               id: permUser.id,
               data: {
                 role: vals.role,
-                perm_pages: vals.perm_pages,
-                perm_accounts: vals.perm_accounts,
+                perm_pages: vals.limit_pages ? vals.perm_pages || [] : null,
+                perm_accounts: vals.limit_accounts ? vals.perm_accounts || [] : null,
               },
             });
           }}
@@ -149,11 +153,17 @@ export default function Users() {
           <Form.Item name="role" label="能力角色">
             <Select options={[{ label: "运营成员", value: "member" }, { label: "只读分析", value: "viewer" }]} />
           </Form.Item>
+          <Form.Item name="limit_pages" label="限制功能页面（关闭则授权全部页面）" valuePropName="checked">
+            <Switch checkedChildren="按页面限制" unCheckedChildren="全部页面" />
+          </Form.Item>
           <Form.Item name="perm_pages" label="授权页面 (正交维度1)">
-            <Select className="perm-pages-select" mode="multiple" options={pageOptions} />
+            <Select className="perm-pages-select" mode="multiple" disabled={!limitPages} options={pageOptions} />
+          </Form.Item>
+          <Form.Item name="limit_accounts" label="限制广告账户范围（关闭则授权全部账号）" valuePropName="checked">
+            <Switch checkedChildren="按账户限制" unCheckedChildren="全部账号" />
           </Form.Item>
           <Form.Item name="perm_accounts" label="授权广告账号 (正交维度2)">
-            <Select className="perm-accounts-select" mode="multiple" options={acctOptions} />
+            <Select className="perm-accounts-select" mode="multiple" disabled={!limitAccounts} options={acctOptions} />
           </Form.Item>
           <Button type="primary" htmlType="submit" block loading={updateMut.isPending}>
             保存权限

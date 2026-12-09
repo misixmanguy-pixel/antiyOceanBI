@@ -123,7 +123,7 @@ export default function AppLayout() {
           </Space>
           <Space size={12}>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              v{health?.version || "0.4.0"}
+              v{health?.version || "0.4.1"}
             </Typography.Text>
             <Tag color={user?.role === "admin" ? "blue" : user?.role === "viewer" ? "default" : "cyan"}>
               {user?.display_name || user?.email} ({user?.role})

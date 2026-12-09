@@ -17,4 +17,4 @@ services:
       - key: AUTO_SEED_DEMO
         value: "true"
       - key: CORS_ORIGINS
-        value: https://kram1024.github.io
+        value: https://misixmanguy-pixel.github.io

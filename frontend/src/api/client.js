@@ -106,14 +106,14 @@ client.interceptors.response.use(
     const detail = error?.response?.data?.detail || error?.message || "请求失败";
     const origReq = error?.config;
 
-    if (status === 401 && origReq && !origReq._retry && !origReq.url?.includes("/auth/login")) {
+    if (status === 401 && origReq && !origReq._retry && !origReq.url?.includes("/auth/login") && !isStaticDemoActive()) {
       const refToken = localStorage.getItem(REFRESH_KEY);
       if (refToken) {
         origReq._retry = true;
         try {
           if (!refreshPromise) {
             refreshPromise = axios
-              .post("/api/v1/auth/refresh", { refresh_token: refToken }, { withCredentials: true })
+              .post(`${getApiBaseUrl()}/v1/auth/refresh`, { refresh_token: refToken }, { withCredentials: true })
               .then((r) => {
                 setStoredTokens(r.data.access_token, r.data.refresh_token);
                 return r.data.access_token;

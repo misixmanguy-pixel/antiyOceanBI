@@ -106,9 +106,13 @@ export default function AppsAccounts() {
                           <Button
                             size="small"
                             onClick={async () => {
-                              const res = await accountsApi.getAuthUrl(r.id);
-                              setAuthUrl(res.authorize_url);
-                              setBindCredId(r.id);
+                              try {
+                                const res = await accountsApi.getAuthUrl(r.id);
+                                setAuthUrl(res.authorize_url);
+                                setBindCredId(r.id);
+                              } catch (err) {
+                                message.error(err.message || "获取授权链接失败");
+                              }
                             }}
                           >
                             授权 / 粘贴码绑定

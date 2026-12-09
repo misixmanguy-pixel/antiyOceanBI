@@ -136,8 +136,13 @@ def get_current_user(request: Request, db: Session = Depends(get_db)):
 
     # 只读角色写操作统一拦截（Handbook 03 §2.3 & 12 §1）
     if user.role == "viewer" and request.method in ("POST", "PUT", "PATCH", "DELETE"):
-        # 允许登出、改自己的密码与读类 POST（如查询无此需求，写接口全拦截）
-        if not (path.endswith("/auth/logout") or path.endswith("/auth/change-password")):
+        # 允许登出、改自己的密码与只读计算类 POST（诊断与基建预检预览），写接口全拦截
+        if not (
+            path.endswith("/auth/logout")
+            or path.endswith("/auth/change-password")
+            or path.endswith("/history/diagnose")
+            or path.endswith("/automation/batch/preview")
+        ):
             raise HTTPException(status_code=403, detail="只读账号无权执行修改操作")
 
     # 统一页面权限闸门（Handbook 12 §1.1）
