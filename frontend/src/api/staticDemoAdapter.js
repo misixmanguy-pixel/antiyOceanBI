@@ -279,15 +279,52 @@ export function staticDemoAdapter(config) {
     if (state._loggedOut) {
       return okResponse(config, { authenticated: false, user: null });
     }
-    return okResponse(config, { authenticated: true, user: state.me });
+    return okResponse(config, { authenticated: true, user: state._activeUser || state.me });
   }
   if (method === "post" && path === "/v1/auth/login") {
+    const email = String(body.email || "").trim().toLowerCase();
+    const pwd = String(body.password || "");
+    if ((state._failedLogins || 0) >= 5) {
+      return errResponse(config, 423, "登录失败次数过多，账号已锁定 15 分钟");
+    }
+    let matchedUser = null;
+    if (email === "admin@antiy.local" && pwd === "AdminPass123") {
+      matchedUser = deepClone(state.me);
+    } else if (email === "viewer@antiy.local" && pwd === "ViewerPass123") {
+      matchedUser = {
+        ...deepClone(state.me),
+        id: 2,
+        email: "viewer@antiy.local",
+        display_name: "受限访客",
+        role: "viewer",
+        perm_pages: ["overview", "effect"],
+        allowed_pages: ["overview", "effect"],
+      };
+    } else {
+      const customUser = (state.users.items || []).find((u) => String(u.email || "").toLowerCase() === email);
+      if (customUser && pwd.length >= 6) {
+        matchedUser = {
+          ...customUser,
+          allowed_pages: customUser.perm_pages ?? null,
+        };
+      }
+    }
+    if (!matchedUser) {
+      state._failedLogins = (state._failedLogins || 0) + 1;
+      saveState();
+      if (state._failedLogins >= 5) {
+        return errResponse(config, 423, "登录失败次数过多，账号已锁定 15 分钟");
+      }
+      return errResponse(config, 401, "邮箱或密码错误，连续失败 5 次将锁定 15 分钟");
+    }
+    state._failedLogins = 0;
     state._loggedOut = false;
+    state._activeUser = matchedUser;
     saveState();
     return okResponse(config, {
       access_token: "gh-pages-demo-access-token",
       refresh_token: "gh-pages-demo-refresh-token",
-      user: state.me,
+      user: matchedUser,
     });
   }
   if (method === "post" && path === "/v1/auth/logout") {
@@ -296,7 +333,7 @@ export function staticDemoAdapter(config) {
     return okResponse(config, { ok: true });
   }
   if (method === "get" && path === "/v1/auth/me") {
-    return okResponse(config, state.me);
+    return okResponse(config, state._activeUser || state.me);
   }
   if (method === "get" && path === "/v1/auth/users") {
     return okResponse(config, state.users);
