@@ -113,6 +113,17 @@ def main() -> int:
                 page.goto(f"{base_url}/#/users", wait_until="domcontentloaded")
                 page.wait_for_selector(".ant-table-row", timeout=15000)
 
+                # Logout -> Wrong password rejection -> Valid re-login
+                page.get_by_role("button", name="退出").click()
+                page.wait_for_selector(".login-email-input input", timeout=10000)
+                page.fill(".login-email-input input", "admin@antiy.local")
+                page.fill(".login-password-input input", "WrongPass999")
+                page.click(".login-submit-btn")
+                page.wait_for_selector(".ant-alert-error", timeout=10000)
+                page.fill(".login-password-input input", "AdminPass123")
+                page.click(".login-submit-btn")
+                page.wait_for_selector(".header-selfcheck-tag", timeout=15000)
+
                 browser.close()
 
             if console_errors:

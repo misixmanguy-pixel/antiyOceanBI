@@ -300,9 +300,10 @@ export function staticDemoAdapter(config) {
         perm_pages: ["overview", "effect"],
         allowed_pages: ["overview", "effect"],
       };
-    } else {
+    } else if (email !== "admin@antiy.local" && email !== "viewer@antiy.local") {
       const customUser = (state.users.items || []).find((u) => String(u.email || "").toLowerCase() === email);
-      if (customUser && pwd.length >= 6) {
+      const storedPwd = state._passwords && state._passwords[email];
+      if (customUser && storedPwd && storedPwd === pwd) {
         matchedUser = {
           ...customUser,
           allowed_pages: customUser.perm_pages ?? null,
@@ -350,6 +351,8 @@ export function staticDemoAdapter(config) {
       must_change_password: true,
     };
     state.users.items.push(newUser);
+    state._passwords = state._passwords || {};
+    state._passwords[String(newUser.email).toLowerCase()] = String(body.password || "");
     saveState();
     return okResponse(config, newUser);
   }
