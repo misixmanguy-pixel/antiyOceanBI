@@ -4,6 +4,7 @@ import { BrowserRouter, HashRouter, Navigate, Route, Routes } from "react-router
 import AppLayout from "./components/Layout";
 
 const Router = import.meta.env.VITE_GITHUB_PAGES === "true" ? HashRouter : BrowserRouter;
+import ApiConnect from "./pages/ApiConnect";
 import AppsAccounts from "./pages/AppsAccounts";
 import Automation from "./pages/Automation";
 import ChangePassword from "./pages/ChangePassword";
@@ -44,6 +45,7 @@ export default function App() {
             <Route path="/funnel" element={<Funnel />} />
             <Route path="/materials" element={<Materials />} />
             <Route path="/automation" element={<Automation />} />
+            <Route path="/api-connect" element={<ApiConnect />} />
             <Route path="/apps" element={<AppsAccounts />} />
             <Route path="/users" element={<Users />} />
           </Route>

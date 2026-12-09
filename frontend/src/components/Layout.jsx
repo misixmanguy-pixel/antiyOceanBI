@@ -5,6 +5,7 @@ import {
   DashboardOutlined,
   FireOutlined,
   FunnelPlotOutlined,
+  KeyOutlined,
   LogoutOutlined,
   RiseOutlined,
   RobotOutlined,
@@ -27,7 +28,7 @@ import { useAuth } from "../store/AuthContext";
 
 const { Header, Sider, Content } = AntLayout;
 
-export const FULL_BLEED_ROUTES = ["/bi", "/effect", "/materials", "/funnel", "/automation"];
+export const FULL_BLEED_ROUTES = ["/bi", "/effect", "/materials", "/funnel", "/automation", "/api-connect"];
 
 const MENU_ITEMS = [
   { key: "/", pageKey: "overview", icon: <DashboardOutlined />, label: "总览驾驶舱" },
@@ -36,6 +37,7 @@ const MENU_ITEMS = [
   { key: "/funnel", pageKey: "funnel", icon: <FunnelPlotOutlined />, label: "客服留资与回传" },
   { key: "/materials", pageKey: "materials", icon: <FireOutlined />, label: "爆款与潜力素材" },
   { key: "/automation", pageKey: "automation", icon: <RobotOutlined />, label: "自动化盯盘中台" },
+  { key: "/api-connect", pageKey: "accounts", icon: <KeyOutlined />, label: "API 接入与令牌中心" },
   { key: "/apps", pageKey: "accounts", icon: <ApiOutlined />, label: "凭证账户与同步" },
   { key: "/users", pageKey: "admin_only", icon: <TeamOutlined />, label: "成员与权限" },
 ];
@@ -123,7 +125,7 @@ export default function AppLayout() {
           </Space>
           <Space size={12}>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              v{health?.version || "0.4.2"}
+              v{health?.version || "0.5.0"}
             </Typography.Text>
             <Tag color={user?.role === "admin" ? "blue" : user?.role === "viewer" ? "default" : "cyan"}>
               {user?.display_name || user?.email} ({user?.role})

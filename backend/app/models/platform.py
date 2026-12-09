@@ -86,3 +86,35 @@ class AdAccount(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
 
     __table_args__ = (UniqueConstraint("owner_user_id", "advertiser_id", name="uq_account_owner_adv"),)
+
+
+class TokenKeepaliveConfig(Base):
+    __tablename__ = "token_keepalive_configs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    owner_user_id: Mapped[int] = mapped_column(Integer, unique=True, index=True, nullable=False)
+    auto_refresh_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    check_interval_minutes: Mapped[int] = mapped_column(Integer, default=15, nullable=False)
+    access_refresh_ahead_minutes: Mapped[int] = mapped_column(Integer, default=120, nullable=False)
+    refresh_token_ahead_days: Mapped[int] = mapped_column(Integer, default=7, nullable=False)
+    max_retry_attempts: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_run_summary: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class TokenRefreshLog(Base):
+    __tablename__ = "token_refresh_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    owner_user_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    credential_id: Mapped[int | None] = mapped_column(ForeignKey("app_credentials.id"), nullable=True)
+    credential_name: Mapped[str] = mapped_column(String(100), default="", nullable=False)
+    platform_type: Mapped[str] = mapped_column(String(32), default="OCEAN_AD", nullable=False)
+    trigger_source: Mapped[str] = mapped_column(String(32), default="scheduler", nullable=False)
+    action: Mapped[str] = mapped_column(String(32), default="refreshed", nullable=False)
+    rotation_version: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    message: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True, nullable=False)
+

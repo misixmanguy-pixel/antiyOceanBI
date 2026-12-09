@@ -1,13 +1,15 @@
 import React, { useState } from "react";
-import { PlusOutlined, SafetyCertificateOutlined, SyncOutlined } from "@ant-design/icons";
+import { KeyOutlined, PlusOutlined, SafetyCertificateOutlined, SyncOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Card, Form, Input, Modal, Select, Space, Table, Tabs, Tag, Typography, message } from "antd";
+import { useNavigate } from "react-router-dom";
 import { accountsApi } from "../api/modules";
 
 export default function AppsAccounts() {
   const [appModal, setAppModal] = useState(false);
   const [bindCredId, setBindCredId] = useState(null);
   const [authUrl, setAuthUrl] = useState("");
+  const navigate = useNavigate();
   const qc = useQueryClient();
 
   const { data: accts } = useQuery({ queryKey: ["accounts"], queryFn: accountsApi.list });
@@ -82,9 +84,14 @@ export default function AppsAccounts() {
             children: (
               <Space direction="vertical" style={{ width: "100%" }}>
                 <Card size="small">
-                  <Button type="primary" size="small" icon={<PlusOutlined />} onClick={() => setAppModal(true)}>
-                    新增开放平台应用凭证
-                  </Button>
+                  <Space wrap>
+                    <Button type="primary" size="small" icon={<PlusOutlined />} onClick={() => setAppModal(true)}>
+                      新增开放平台应用凭证
+                    </Button>
+                    <Button size="small" icon={<KeyOutlined />} onClick={() => navigate("/api-connect")}>
+                      前往 API 接入与令牌保活中心
+                    </Button>
+                  </Space>
                 </Card>
                 <Table
                   size="small"

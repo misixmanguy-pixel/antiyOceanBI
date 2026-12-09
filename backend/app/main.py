@@ -16,6 +16,7 @@ from app.database import SessionLocal
 from app.errors import register_exception_handlers
 from app.features.accounts.router import accounts_router, projects_router
 from app.features.apps.router import router as apps_router
+from app.features.apps.scheduler import start_standalone_token_keeper, stop_standalone_token_keeper
 from app.features.auth.router import router as auth_router
 from app.features.automation.router import router as automation_router
 from app.features.crm.router import router as crm_router
@@ -31,7 +32,11 @@ from app.version import APP_VERSION
 async def lifespan(_app: FastAPI):
     with SessionLocal() as db:
         ensure_bootstrap(db)
-    yield
+    start_standalone_token_keeper()
+    try:
+        yield
+    finally:
+        stop_standalone_token_keeper()
 
 
 def create_app() -> FastAPI:

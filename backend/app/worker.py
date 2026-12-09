@@ -41,13 +41,13 @@ def distributed_lock(lock_name: str, ttl_seconds: int = 120):
         yield True
 
 
-def job_keepalive() -> None:
+def job_keepalive(trigger_source: str = "scheduler") -> None:
     with distributed_lock("token_keepalive", ttl_seconds=90) as ok:
         if not ok:
             return
         with SessionLocal() as db:
-            res = run_keepalive_once(db)
-            logger.info("TokenKeeper run result: %s", res)
+            res = run_keepalive_once(db, trigger_source=trigger_source)
+            logger.info("TokenKeeper (%s) run result: %s", trigger_source, res)
 
 
 def job_sync_patrol() -> None:
@@ -82,11 +82,20 @@ def main() -> None:
 
     # 启动补跑（Handbook 04 §3.3：本机/重启补跑，避免错过定点保活）
     time.sleep(2)
-    job_keepalive()
+    job_keepalive(trigger_source="startup")
 
     scheduler = BlockingScheduler(timezone="Asia/Shanghai")
     hh, mm = (settings.token_keepalive_at.split(":") + ["00"])[:2]
-    scheduler.add_job(job_keepalive, "cron", hour=int(hh), minute=int(mm), id="daily_keepalive")
+    scheduler.add_job(job_keepalive, "cron", hour=int(hh), minute=int(mm), args=["scheduler"], id="daily_keepalive")
+    scheduler.add_job(
+        job_keepalive,
+        "interval",
+        minutes=15,
+        args=["scheduler"],
+        id="interval_keepalive",
+        max_instances=1,
+        coalesce=True,
+    )
     scheduler.add_job(
         job_sync_patrol,
         "interval",

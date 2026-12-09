@@ -132,9 +132,47 @@ def toggle_account(account_id: int, user: User = Depends(member_up), db: Session
 
 
 @accounts_router.get("/oauth/callback")
-def oauth_callback_hint(auth_code: str = Query(default=""), code: str = Query(default=""), state: str = Query(default="")):
-    final_code = auth_code or code
-    return {"auth_code": final_code, "state": state, "message": "请在应用凭证页完成或确认授权绑定"}
+def oauth_callback_hint(
+    auth_code: str = Query(default=""),
+    code: str = Query(default=""),
+    state: str = Query(default=""),
+    db: Session = Depends(get_db),
+):
+    from app.config import get_settings
+    from app.features.apps import service as apps_service
+    from app.utils.security import decode_jwt
+
+    final_code = (auth_code or code or "").strip()
+    if final_code and state and get_settings().can_run_token_refresh:
+        try:
+            payload = decode_jwt(state, expected_type="state")
+            uid = int(payload.get("user_id") or 0)
+            cred_id = int(payload.get("credential_id") or 0)
+            usr = db.get(User, uid) if uid else None
+            if usr and cred_id:
+                res = apps_service.bind_auth_code(
+                    db,
+                    data_uid(usr),
+                    cred_id,
+                    final_code,
+                    trigger_source="oauth_callback",
+                )
+                return {
+                    "bound": True,
+                    "credential_id": cred_id,
+                    "auth_code": final_code,
+                    "message": "授权回调自动换取令牌成功，已纳入 TokenKeeper 自动保活",
+                    **res,
+                }
+        except Exception as exc:
+            return {
+                "bound": False,
+                "auth_code": final_code,
+                "state": state,
+                "message": f"回调自动绑定未完成，可复制回调地址到「API 接入与令牌中心」手动提交：{exc}",
+            }
+
+    return {"bound": False, "auth_code": final_code, "state": state, "message": "请在「API 接入与令牌中心」完成或确认授权绑定"}
 
 
 @projects_router.get("")

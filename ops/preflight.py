@@ -170,8 +170,10 @@ def main() -> int:
                 "tok = sign_jwt({'sub':'1','role':'admin'}, 'access'); "
                 "r1 = c.post('/api/v1/apps/keepalive', headers={'Authorization': f'Bearer {tok}'}); "
                 "r2 = c.post('/api/v1/sync/run-now', headers={'Authorization': f'Bearer {tok}'}); "
-                "assert r1.status_code == 403 and r2.status_code == 403, (r1.status_code, r2.status_code); "
-                "print('BI_ROLE=api guard blocks keepalive & sync with 403')"
+                "r3 = c.post('/api/v1/apps/quick-connect', headers={'Authorization': f'Bearer {tok}'}, "
+                "json={'name':'api_block','platform_type':'OCEAN_AD','app_id':'19001','app_secret':'sec','auth_code_or_url':'demo_auth_code_blocked'}); "
+                "assert r1.status_code == 403 and r2.status_code == 403 and r3.status_code == 403, (r1.status_code, r2.status_code, r3.status_code); "
+                "print('BI_ROLE=api guard blocks keepalive, quick-connect token exchange & sync with 403')"
             ),
         ],
         cwd=str(BACKEND_DIR),
@@ -236,6 +238,7 @@ def main() -> int:
                         "/api/v1/reports/overview",
                         "/api/v1/funnel/summary",
                         "/api/v1/materials/list",
+                        "/api/v1/apps/keepalive-policy",
                     ):
                         resp = httpx.get(f"{base_url}{path}", headers=headers, timeout=10.0)
                         assert resp.status_code == 200, f"{path} -> {resp.status_code}"
@@ -287,6 +290,15 @@ def main() -> int:
                 except Exception as exc:
                     ok, detail = False, str(exc)
                 record("v030_features", ok, detail)
+
+                # v0.5.0 API connect & TokenKeeper auto-refresh lifecycle
+                from ops.checks.api_connect_token_test import run_api_connect_token_checks
+
+                try:
+                    ok, detail = run_api_connect_token_checks(base_url, headers, db_url=f"sqlite:///{tmp_db}")
+                except Exception as exc:
+                    ok, detail = False, str(exc)
+                record("api_connect_token", ok, detail)
 
                 # Playwright 1366x768 UI smoke
                 from ops.checks.ui_smoke import run_ui_smoke

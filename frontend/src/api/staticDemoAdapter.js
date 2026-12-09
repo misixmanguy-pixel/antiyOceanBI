@@ -786,17 +786,156 @@ export function staticDemoAdapter(config) {
       name: body.name || "新建开放平台应用",
       platform_type: body.platform_type || "OCEAN_AD",
       app_id: body.app_id || "1800009999",
+      redirect_uri: body.redirect_uri || "http://127.0.0.1:8002/api/v1/accounts/oauth/callback",
       last_verify_status: "unverified",
     };
     state.apps.items.push(appObj);
     saveState();
     return okResponse(config, appObj);
   }
+  if (method === "delete" && path.startsWith("/v1/apps/") && path.split("/").length === 4) {
+    const credId = Number(path.split("/").pop());
+    state.apps.items = (state.apps.items || []).filter((a) => a.id !== credId);
+    state.token_status.items = (state.token_status.items || []).filter((t) => t.credential_id !== credId);
+    saveState();
+    return okResponse(config, { ok: true });
+  }
+  if (method === "get" && path === "/v1/apps/keepalive-policy") {
+    if (!state.keepalive_policy) {
+      state.keepalive_policy = {
+        policy: {
+          auto_refresh_enabled: true,
+          check_interval_minutes: 15,
+          access_refresh_ahead_minutes: 120,
+          refresh_token_ahead_days: 7,
+          max_retry_attempts: 3,
+          last_run_at: new Date().toISOString(),
+          last_run_summary: "在线沙盒模拟保活",
+        },
+        runtime: {
+          bi_role: "standalone",
+          can_run_token_refresh: true,
+          scheduler_running: true,
+          mode_label: "GitHub Pages 在线保活沙盒",
+        },
+        recent_logs: [],
+      };
+    }
+    return okResponse(config, state.keepalive_policy);
+  }
+  if (method === "put" && path === "/v1/apps/keepalive-policy") {
+    if (!state.keepalive_policy) {
+      state.keepalive_policy = { policy: {}, runtime: { scheduler_running: true, mode_label: "GitHub Pages 在线保活沙盒" }, recent_logs: [] };
+    }
+    Object.assign(state.keepalive_policy.policy, body, { updated_at: new Date().toISOString() });
+    saveState();
+    return okResponse(config, state.keepalive_policy);
+  }
+  if (method === "post" && path === "/v1/apps/quick-connect") {
+    const appIdStr = String(body.app_id || "").trim();
+    const nameStr = String(body.name || "新建接入应用").trim();
+    const plat = body.platform_type || "OCEAN_AD";
+    const redirectUri = body.redirect_uri || "http://127.0.0.1:8002/api/v1/accounts/oauth/callback";
+    let cred = (state.apps.items || []).find((a) => String(a.app_id) === appIdStr);
+    if (!cred) {
+      cred = {
+        id: Date.now(),
+        name: nameStr,
+        platform_type: plat,
+        app_id: appIdStr,
+        redirect_uri: redirectUri,
+        is_active: true,
+        last_verify_status: "unverified",
+        secret_configured: true,
+      };
+      state.apps.items.push(cred);
+    } else {
+      cred.name = nameStr;
+      cred.platform_type = plat;
+      cred.redirect_uri = redirectUri;
+    }
+    const baseAuth =
+      plat === "QIANCHUAN"
+        ? "https://qianchuan.jinritemai.com/openapi/qc/audit/oauth.html"
+        : "https://open.oceanengine.com/audit/oauth.html";
+    const authorizeUrl = `${baseAuth}?app_id=${encodeURIComponent(appIdStr)}&redirect_uri=${encodeURIComponent(redirectUri)}&state=demo_state_${cred.id}`;
+
+    const rawCode = String(body.auth_code_or_url || "").trim();
+    let tokenBound = false;
+    let tokenResult = null;
+    if (rawCode) {
+      cred.last_verify_status = "ok";
+      const nowIso = new Date().toISOString();
+      const expIso = new Date(Date.now() + 86400 * 1000).toISOString();
+      const refExpIso = new Date(Date.now() + 30 * 86400 * 1000).toISOString();
+      let tok = (state.token_status.items || []).find((t) => t.credential_id === cred.id);
+      if (!tok) {
+        tok = {
+          token_id: Date.now() + 1,
+          credential_id: cred.id,
+          credential_name: cred.name,
+          platform_type: cred.platform_type,
+          app_id: cred.app_id,
+          subject_key: body.subject_key || "default",
+          rotation_version: 1,
+          expires_at: expIso,
+          refresh_expires_at: refExpIso,
+          access_remaining_seconds: 86400,
+          refresh_remaining_days: 30,
+          access_ttl_pct: 100,
+          refresh_ttl_pct: 100,
+          auto_refresh_due: false,
+          status_level: "ok",
+          last_refreshed_at: nowIso,
+          last_refresh_error: "",
+        };
+        state.token_status.items.push(tok);
+      } else {
+        tok.rotation_version += 1;
+        tok.access_remaining_seconds = 86400;
+        tok.refresh_remaining_days = 30;
+        tok.access_ttl_pct = 100;
+        tok.refresh_ttl_pct = 100;
+        tok.status_level = "ok";
+        tok.last_refreshed_at = nowIso;
+        tok.last_refresh_error = "";
+      }
+      if (state.keepalive_policy?.recent_logs) {
+        state.keepalive_policy.recent_logs.unshift({
+          id: Date.now() + 2,
+          credential_id: cred.id,
+          credential_name: cred.name,
+          platform_type: cred.platform_type,
+          trigger_source: "quick_connect",
+          action: "exchange_simulated",
+          rotation_version: tok.rotation_version,
+          attempts: 1,
+          message: `在线沙盒换取令牌成功（v${tok.rotation_version}，+24h/+30d）`,
+          created_at: nowIso,
+        });
+      }
+      tokenBound = true;
+      tokenResult = {
+        credential_id: cred.id,
+        bound_advertisers: [],
+        expires_at: expIso,
+        refresh_expires_at: refExpIso,
+        rotation_version: tok.rotation_version,
+      };
+    }
+    saveState();
+    return okResponse(config, {
+      credential: cred,
+      authorize_url: authorizeUrl,
+      token_bound: tokenBound,
+      token_result: tokenResult,
+    });
+  }
   if (method === "post" && path.startsWith("/v1/apps/") && path.endsWith("/verify")) {
-    return okResponse(config, { ok: true, message: "静态演示模式：凭证格式合规（接入实时 API 需连接线上后端）" });
+    return okResponse(config, { ok: true, status: "ok", message: "静态演示模式：凭证格式合规（接入实时 API 需连接线上后端）" });
   }
   if (method === "get" && path.startsWith("/v1/apps/") && path.endsWith("/authorize-url")) {
-    return okResponse(config, { authorize_url: "https://ad.oceanengine.com/openapi/audit/oauth.html" });
+    return okResponse(config, { authorize_url: "https://open.oceanengine.com/audit/oauth.html" });
   }
   if (method === "post" && path.startsWith("/v1/apps/") && path.endsWith("/bind")) {
     return okResponse(config, { bound_advertisers: [] });
@@ -805,7 +944,51 @@ export function staticDemoAdapter(config) {
     return okResponse(config, state.token_status);
   }
   if (method === "post" && path === "/v1/apps/keepalive") {
-    return okResponse(config, { refreshed: 0, message: "静态演示模式跳过远程 Token 轮转" });
+    const force = String(params.force || "") === "true";
+    const targetCredId = params.credential_id ? Number(params.credential_id) : null;
+    const nowIso = new Date().toISOString();
+    let refreshed = 0;
+    let skippedTokens = 0;
+    const results = [];
+    (state.token_status.items || []).forEach((tok) => {
+      if (targetCredId && tok.credential_id !== targetCredId) return;
+      if (force || tok.auto_refresh_due) {
+        tok.rotation_version = Number(tok.rotation_version || 1) + 1;
+        tok.access_remaining_seconds = 86400;
+        tok.refresh_remaining_days = 30;
+        tok.access_ttl_pct = 100;
+        tok.refresh_ttl_pct = 100;
+        tok.auto_refresh_due = false;
+        tok.status_level = "ok";
+        tok.last_refreshed_at = nowIso;
+        tok.last_refresh_error = "";
+        refreshed += 1;
+        results.push({ credential_id: tok.credential_id, action: "simulated_refresh", rotation_version: tok.rotation_version });
+        if (state.keepalive_policy?.recent_logs) {
+          state.keepalive_policy.recent_logs.unshift({
+            id: Date.now() + tok.credential_id,
+            credential_id: tok.credential_id,
+            credential_name: tok.credential_name,
+            platform_type: tok.platform_type,
+            trigger_source: "manual",
+            action: "simulated_refresh",
+            rotation_version: tok.rotation_version,
+            attempts: 1,
+            message: `沙盒轮转成功（v${tok.rotation_version}，+24h/+30d）`,
+            created_at: nowIso,
+          });
+        }
+      } else {
+        skippedTokens += 1;
+        results.push({ credential_id: tok.credential_id, action: "skipped" });
+      }
+    });
+    if (state.keepalive_policy?.policy) {
+      state.keepalive_policy.policy.last_run_at = nowIso;
+      state.keepalive_policy.policy.last_run_summary = `触发:manual 成功:${refreshed} 失败:0 跳过:${skippedTokens}`;
+    }
+    saveState();
+    return okResponse(config, { skipped: false, refreshed, failed: 0, skipped_tokens: skippedTokens, results });
   }
   if (method === "get" && path === "/v1/sync") {
     return okResponse(config, state.sync_tasks);

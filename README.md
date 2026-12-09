@@ -2,7 +2,7 @@
 
 > 对标团队沉淀的 BI 工程体系与 [参考工程规范手册](./docs/reference-xhs-handbook/00-总控导读.md) 打造的新一代抖音/巨量全链路商业智能（BI）、自动化投放调控与客服留资转化归因平台。
 >
-> **当前阶段**：`v0.4.1` — 全链路 BI、自动化盯盘中台、本地单端口部署，以及 **GitHub Pages 在线应用发布 (`https://misixmanguy-pixel.github.io/antiyOceanBI/`)** 与 **Render / GHCR 容器一键云部署**就绪。
+> **当前阶段**：`v0.5.0` — 全链路 BI、自动化盯盘中台、**「API 接入与令牌中心」一站式接入 + TokenKeeper 防过期自动刷新保活**、本地单端口部署，以及 **GitHub Pages 在线应用发布 (`https://misixmanguy-pixel.github.io/antiyOceanBI/`)** 与 **Render / GHCR 容器一键云部署**就绪。
 > **仓库权限提醒**：若使用 GitHub 免费账号启用 GitHub Pages，需在仓库 Settings 中开启 Pages；若使用 Private 仓库且未开通 GitHub Pro Pages，推荐直接通过根部 `render.yaml` 部署全栈镜像或在本地/云主机运行 `docker compose up -d`。
 
 ---

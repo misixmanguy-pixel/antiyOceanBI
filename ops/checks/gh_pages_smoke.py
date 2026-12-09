@@ -107,6 +107,19 @@ def main() -> int:
                 page.wait_for_selector(".automation-kill-switch", timeout=15000)
                 page.wait_for_selector(".ant-table-row", timeout=15000)
 
+                page.goto(f"{base_url}/#/api-connect", wait_until="domcontentloaded")
+                page.wait_for_selector(".api-connect-form", timeout=15000)
+                if not page.evaluate("() => document.documentElement.scrollHeight === window.innerHeight"):
+                    errors.append("GH Pages ApiConnect triggered document scroll")
+                page.get_by_role("tab", name="令牌保活策略与防过期监控").click()
+                page.wait_for_selector(".token-policy-card", timeout=10000)
+                page.wait_for_selector(".token-health-table .ant-table-row", timeout=10000)
+                page.click(".token-force-rotate-btn")
+                page.wait_for_selector(".ant-message-success", timeout=10000)
+                table_text = page.locator(".token-health-table").inner_text()
+                if "v2" not in table_text:
+                    errors.append(f"Expected rotated v2 in token health table after force rotate, got: {table_text[:120]}")
+
                 page.goto(f"{base_url}/#/apps", wait_until="domcontentloaded")
                 page.wait_for_selector(".ant-table-row", timeout=15000)
 
@@ -135,7 +148,7 @@ def main() -> int:
                 print("[FAIL] gh_pages_smoke:", " | ".join(errors))
                 return 1
 
-            print("[PASS] gh_pages_smoke: 8 HashRouter routes under /antiyOceanBI/ verified (0 console errors, 0 HTTP >= 400, zero doc scroll)")
+            print("[PASS] gh_pages_smoke: 9 HashRouter routes under /antiyOceanBI/ verified (incl. /api-connect & rotation, 0 console errors, 0 HTTP >= 400, zero doc scroll)")
             return 0
         finally:
             srv.terminate()

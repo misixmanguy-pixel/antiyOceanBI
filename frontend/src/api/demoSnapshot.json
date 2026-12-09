@@ -1,8 +1,8 @@
 {
   "health": {
     "status": "ok",
-    "version": "0.4.2",
-    "commit": "4390961",
+    "version": "0.5.0",
+    "commit": "d8517a1",
     "bi_role": "standalone",
     "app_name": "antiyOceanBI 巨量全链路BI",
     "uptime_seconds": 2,
@@ -13,7 +13,7 @@
     "freeze_stop_loss": false,
     "headline": "自检正常 · 消耗至 2026-12-08",
     "cost_latest": "2026-12-08",
-    "checked_at": "2026-12-09T04:17:18.123535Z",
+    "checked_at": "2026-12-09T04:44:44.229333Z",
     "checks": [
       {
         "key": "cost",
@@ -60,7 +60,7 @@
     "must_change_password": false,
     "failed_login_count": 0,
     "locked_until": null,
-    "last_login_at": "2026-12-09T04:17:17.718172",
+    "last_login_at": "2026-12-09T04:44:43.839187",
     "allowed_pages": null,
     "page_catalog": {
       "overview": "驾驶舱总览",
@@ -87,7 +87,7 @@
         "must_change_password": false,
         "failed_login_count": 0,
         "locked_until": null,
-        "last_login_at": "2026-12-09T04:17:17.718172",
+        "last_login_at": "2026-12-09T04:44:43.839187",
         "allowed_pages": null
       }
     ]
@@ -146,7 +146,7 @@
         "target_id": "1",
         "detail": "",
         "ip": "testclient",
-        "created_at": "2026-12-09T04:17:18.092869Z"
+        "created_at": "2026-12-09T04:44:44.198505Z"
       }
     ]
   },
@@ -274,7 +274,7 @@
         "app_id": "1800000001",
         "redirect_uri": "http://127.0.0.1:8002/api/v1/accounts/oauth/callback",
         "is_active": true,
-        "last_verified_at": "2026-12-09T04:17:16.978358Z",
+        "last_verified_at": "2026-12-09T04:44:43.037043Z",
         "last_verify_status": "ok",
         "secret_configured": true
       },
@@ -285,7 +285,7 @@
         "app_id": "1800000002",
         "redirect_uri": "http://127.0.0.1:8002/api/v1/accounts/oauth/callback",
         "is_active": true,
-        "last_verified_at": "2026-12-09T04:17:16.978358Z",
+        "last_verified_at": "2026-12-09T04:44:43.037043Z",
         "last_verify_status": "ok",
         "secret_configured": true
       }
@@ -298,14 +298,18 @@
         "credential_id": 1,
         "credential_name": "巨量AD主体凭证A",
         "platform_type": "OCEAN_AD",
+        "app_id": "1800000001",
         "subject_key": "default",
         "rotation_version": 1,
-        "expires_at": "2026-12-10T00:17:16.978358Z",
-        "refresh_expires_at": "2027-01-06T04:17:16.978358Z",
+        "expires_at": "2026-12-10T00:44:43.037043Z",
+        "refresh_expires_at": "2027-01-06T04:44:43.037043Z",
         "access_remaining_seconds": 71998,
         "refresh_remaining_days": 28.0,
+        "access_ttl_pct": 83,
+        "refresh_ttl_pct": 93,
+        "auto_refresh_due": false,
         "status_level": "ok",
-        "last_refreshed_at": "2026-12-09T04:17:16.978358Z",
+        "last_refreshed_at": "2026-12-09T04:44:43.037043Z",
         "last_refresh_error": ""
       },
       {
@@ -313,15 +317,64 @@
         "credential_id": 2,
         "credential_name": "千川电商主体凭证B",
         "platform_type": "QIANCHUAN",
+        "app_id": "1800000002",
         "subject_key": "default",
         "rotation_version": 1,
-        "expires_at": "2026-12-09T22:17:16.978358Z",
-        "refresh_expires_at": "2027-01-03T04:17:16.978358Z",
+        "expires_at": "2026-12-09T22:44:43.037043Z",
+        "refresh_expires_at": "2027-01-03T04:44:43.037043Z",
         "access_remaining_seconds": 64798,
         "refresh_remaining_days": 25.0,
+        "access_ttl_pct": 75,
+        "refresh_ttl_pct": 83,
+        "auto_refresh_due": false,
         "status_level": "ok",
-        "last_refreshed_at": "2026-12-09T04:17:16.978358Z",
+        "last_refreshed_at": "2026-12-09T04:44:43.037043Z",
         "last_refresh_error": ""
+      }
+    ]
+  },
+  "keepalive_policy": {
+    "policy": {
+      "auto_refresh_enabled": true,
+      "check_interval_minutes": 15,
+      "access_refresh_ahead_minutes": 120,
+      "refresh_token_ahead_days": 7,
+      "max_retry_attempts": 3,
+      "last_run_at": "2026-12-09T04:32:43.037043Z",
+      "last_run_summary": "触发:startup 成功:2 失败:0 跳过:0",
+      "updated_at": "2026-12-09T04:44:43.700000Z"
+    },
+    "runtime": {
+      "bi_role": "standalone",
+      "can_run_token_refresh": true,
+      "scheduler_running": true,
+      "next_run_at": "2026-12-09T12:59:43.805152+08:00",
+      "mode_label": "独立进程后台自动保活"
+    },
+    "recent_logs": [
+      {
+        "id": 2,
+        "credential_id": 2,
+        "credential_name": "千川电商主体凭证B",
+        "platform_type": "QIANCHUAN",
+        "trigger_source": "scheduler",
+        "action": "simulated_refresh",
+        "rotation_version": 1,
+        "attempts": 1,
+        "message": "初始化千川乘方凭证令牌并纳入 TokenKeeper 自动刷新队列",
+        "created_at": "2026-12-09T04:34:43.037043Z"
+      },
+      {
+        "id": 1,
+        "credential_id": 1,
+        "credential_name": "巨量AD主体凭证A",
+        "platform_type": "OCEAN_AD",
+        "trigger_source": "startup",
+        "action": "simulated_refresh",
+        "rotation_version": 1,
+        "attempts": 1,
+        "message": "初始化演示令牌并纳入 TokenKeeper 15分钟巡检保活（+24h/+30d）",
+        "created_at": "2026-12-09T04:32:43.037043Z"
       }
     ]
   },
@@ -336,8 +389,8 @@
         "rows_written": 420,
         "duration_ms": 1840,
         "error_message": "",
-        "started_at": "2026-12-09T02:17:16.978358Z",
-        "finished_at": "2026-12-09T02:17:18.978358Z"
+        "started_at": "2026-12-09T02:44:43.037043Z",
+        "finished_at": "2026-12-09T02:44:45.037043Z"
       }
     ]
   },
@@ -482,7 +535,7 @@
       ],
       "realtime_today": {
         "stat_date": "2026-12-09",
-        "sampled_at": "2026-12-09T04:17:16.978358Z",
+        "sampled_at": "2026-12-09T04:44:43.037043Z",
         "caliber_note": "今日实时(T) · 不含隔日有效留资与后端成交",
         "cost": 5560.94,
         "impressions": 164173,
@@ -640,7 +693,7 @@
       ],
       "realtime_today": {
         "stat_date": "2026-12-09",
-        "sampled_at": "2026-12-09T04:17:16.978358Z",
+        "sampled_at": "2026-12-09T04:44:43.037043Z",
         "caliber_note": "今日实时(T) · 不含隔日有效留资与后端成交",
         "cost": 5560.94,
         "impressions": 164173,
@@ -926,7 +979,7 @@
       ],
       "realtime_today": {
         "stat_date": "2026-12-09",
-        "sampled_at": "2026-12-09T04:17:16.978358Z",
+        "sampled_at": "2026-12-09T04:44:43.037043Z",
         "caliber_note": "今日实时(T) · 不含隔日有效留资与后端成交",
         "cost": 5560.94,
         "impressions": 164173,
@@ -944,7 +997,7 @@
         "account_id": 1,
         "account_name": "一户-高意向私信",
         "engine_type": "AD_V3",
-        "sampled_at": "2026-12-09T04:17:16.978358Z",
+        "sampled_at": "2026-12-09T04:44:43.037043Z",
         "cost": 1134.38,
         "impressions": 48987,
         "clicks": 1580,
@@ -956,7 +1009,7 @@
         "account_id": 2,
         "account_name": "二户-智擎UBL",
         "engine_type": "AD_V3",
-        "sampled_at": "2026-12-09T04:17:16.978358Z",
+        "sampled_at": "2026-12-09T04:44:43.037043Z",
         "cost": 1938.02,
         "impressions": 49811,
         "clicks": 836,
@@ -968,7 +1021,7 @@
         "account_id": 3,
         "account_name": "千川-乘方直播",
         "engine_type": "QIANCHUAN",
-        "sampled_at": "2026-12-09T04:17:16.978358Z",
+        "sampled_at": "2026-12-09T04:44:43.037043Z",
         "cost": 1390.48,
         "impressions": 34932,
         "clicks": 1452,
@@ -980,7 +1033,7 @@
         "account_id": 4,
         "account_name": "千川-全域商品",
         "engine_type": "QIANCHUAN",
-        "sampled_at": "2026-12-09T04:17:16.978358Z",
+        "sampled_at": "2026-12-09T04:44:43.037043Z",
         "cost": 1098.06,
         "impressions": 30443,
         "clicks": 1982,
@@ -9704,7 +9757,7 @@
       "freeze_stop_loss": false,
       "headline": "自检正常 · 消耗至 2026-12-08",
       "cost_latest": "2026-12-08",
-      "checked_at": "2026-12-09T04:17:19.106295Z",
+      "checked_at": "2026-12-09T04:44:45.229355Z",
       "checks": [
         {
           "key": "cost",
@@ -13541,8 +13594,8 @@
         "status": "dry_run",
         "retry_count": 0,
         "error_message": "",
-        "created_at": "2026-12-09T04:17:17.608252Z",
-        "dispatched_at": "2026-12-09T04:17:16.978358Z"
+        "created_at": "2026-12-09T04:44:43.686017Z",
+        "dispatched_at": "2026-12-09T04:44:43.037043Z"
       },
       {
         "id": 3,
@@ -13555,8 +13608,8 @@
         "status": "dry_run",
         "retry_count": 0,
         "error_message": "",
-        "created_at": "2026-12-09T04:17:17.608249Z",
-        "dispatched_at": "2026-12-09T04:17:16.978358Z"
+        "created_at": "2026-12-09T04:44:43.686014Z",
+        "dispatched_at": "2026-12-09T04:44:43.037043Z"
       },
       {
         "id": 2,
@@ -13569,8 +13622,8 @@
         "status": "dry_run",
         "retry_count": 0,
         "error_message": "",
-        "created_at": "2026-12-09T04:17:17.608245Z",
-        "dispatched_at": "2026-12-09T04:17:16.978358Z"
+        "created_at": "2026-12-09T04:44:43.686010Z",
+        "dispatched_at": "2026-12-09T04:44:43.037043Z"
       },
       {
         "id": 1,
@@ -13583,8 +13636,8 @@
         "status": "dry_run",
         "retry_count": 0,
         "error_message": "",
-        "created_at": "2026-12-09T04:17:17.608235Z",
-        "dispatched_at": "2026-12-09T04:17:16.978358Z"
+        "created_at": "2026-12-09T04:44:43.685999Z",
+        "dispatched_at": "2026-12-09T04:44:43.037043Z"
       }
     ]
   },
@@ -14341,7 +14394,7 @@
     "freeze_on_selfcheck_unhealthy": true,
     "max_daily_ops_per_account": 30,
     "max_daily_budget_delta_pct": 40.0,
-    "updated_at": "2026-12-09T04:17:17.359906Z"
+    "updated_at": "2026-12-09T04:44:43.410048Z"
   },
   "auto_rules": {
     "items": [
@@ -14420,7 +14473,7 @@
         "planned_count": 2,
         "created_count": 0,
         "status": "dry_run",
-        "created_at": "2026-12-08T10:17:16.978358Z"
+        "created_at": "2026-12-08T10:44:43.037043Z"
       }
     ]
   },
@@ -14440,7 +14493,7 @@
           "rule": "超成本无留资止损保护",
           "valid_lead_cost": 132.5
         },
-        "operated_at": "2026-12-09T00:17:16.978358Z"
+        "operated_at": "2026-12-09T00:44:43.037043Z"
       },
       {
         "id": 2,
@@ -14456,7 +14509,7 @@
           "after_budget": 3800,
           "reason": "千川乘方放量"
         },
-        "operated_at": "2026-12-08T16:17:16.978358Z"
+        "operated_at": "2026-12-08T16:44:43.037043Z"
       },
       {
         "id": 1,
@@ -14474,7 +14527,7 @@
             "MAT_1002"
           ]
         },
-        "operated_at": "2026-12-07T22:17:16.978358Z"
+        "operated_at": "2026-12-07T22:44:43.037043Z"
       }
     ]
   },
@@ -14519,21 +14572,21 @@
         "action": "DRY_RUN_SUGGEST",
         "operator": "自动化引擎",
         "object_id": "AD1700100199",
-        "at": "2026-12-09T00:17:16.978358Z"
+        "at": "2026-12-09T00:44:43.037043Z"
       },
       {
         "source": "PLATFORM_MANUAL",
         "action": "BUDGET_UP",
         "operator": "张敏(投手)",
         "object_id": "P2900200101",
-        "at": "2026-12-08T16:17:16.978358Z"
+        "at": "2026-12-08T16:44:43.037043Z"
       },
       {
         "source": "BATCH_BUILDER",
         "action": "BATCH_CREATE",
         "operator": "演示管理员",
         "object_id": "AD1700100199",
-        "at": "2026-12-07T22:17:16.978358Z"
+        "at": "2026-12-07T22:44:43.037043Z"
       }
     ],
     "recommendations": [

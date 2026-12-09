@@ -19,7 +19,14 @@ from app.models.auth import User
 from app.models.automation import AutomationRule
 from app.models.crm_leads import CapiEventLog, CrmOrder, CrmSyncState, UnifiedLead
 from app.models.operations import BatchBuildTask, OperationHistory
-from app.models.platform import AdAccount, AppCredential, OAuthToken, Project
+from app.models.platform import (
+    AdAccount,
+    AppCredential,
+    OAuthToken,
+    Project,
+    TokenKeepaliveConfig,
+    TokenRefreshLog,
+)
 from app.models.reports import (
     ReportAccountDaily,
     ReportMaterialDaily,
@@ -610,6 +617,48 @@ def seed_demo_data(db: Session, *, admin_email: str = "admin@antiy.local", admin
                 created_count=0,
                 status="dry_run",
                 created_at=now - timedelta(hours=18),
+            ),
+        ]
+    )
+
+    # 11. TokenKeepalive Policy & initial refresh audit logs (v0.5.0)
+    db.add(
+        TokenKeepaliveConfig(
+            owner_user_id=owner_uid,
+            auto_refresh_enabled=True,
+            check_interval_minutes=15,
+            access_refresh_ahead_minutes=120,
+            refresh_token_ahead_days=7,
+            max_retry_attempts=3,
+            last_run_at=now - timedelta(minutes=12),
+            last_run_summary="触发:startup 成功:2 失败:0 跳过:0",
+        )
+    )
+    db.add_all(
+        [
+            TokenRefreshLog(
+                owner_user_id=owner_uid,
+                credential_id=cred_ad.id,
+                credential_name=cred_ad.name,
+                platform_type=cred_ad.platform_type,
+                trigger_source="startup",
+                action="simulated_refresh",
+                rotation_version=1,
+                attempts=1,
+                message="初始化演示令牌并纳入 TokenKeeper 15分钟巡检保活（+24h/+30d）",
+                created_at=now - timedelta(minutes=12),
+            ),
+            TokenRefreshLog(
+                owner_user_id=owner_uid,
+                credential_id=cred_qc.id,
+                credential_name=cred_qc.name,
+                platform_type=cred_qc.platform_type,
+                trigger_source="scheduler",
+                action="simulated_refresh",
+                rotation_version=1,
+                attempts=1,
+                message="初始化千川乘方凭证令牌并纳入 TokenKeeper 自动刷新队列",
+                created_at=now - timedelta(minutes=10),
             ),
         ]
     )

@@ -66,6 +66,7 @@ def main() -> None:
         snap["projects"] = _get("/api/v1/projects")
         snap["apps"] = _get("/api/v1/apps")
         snap["token_status"] = _get("/api/v1/apps/token-status")
+        snap["keepalive_policy"] = _get("/api/v1/apps/keepalive-policy")
         snap["sync_tasks"] = _get("/api/v1/sync")
         snap["sync_freshness"] = _get("/api/v1/sync/freshness")
 
